@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>News AI v4.4 Core Security, Date, Ranking & AC-1..AC-6 Tests</title>
+  <title>News AI v4.5 Core Security, Date, Hot Score 3.0 & AC-1..AC-12 Tests</title>
 </head>
 <body>
   <iframe id="appFrame" src="../index.html" style="width:375px;height:812px;border:none;"></iframe>
@@ -183,6 +183,61 @@
           assertEq('applyWeatherObject clamps negative wind to 0', win.state.weather.wind, 0);
           win.setTheme('constructor');
           assertEq('setTheme rejects prototype property names', win.state.theme, 'dark');
+
+          // 15. AC-9: Hot Score 3.0 strict word boundaries & per-tab weights & read penalty
+          var plainItem = { id: 'w0', title: 'Обычный обзор дня', desc: 'Спокойный материал.', date: now, w: 1.0, clusterCount: 1 };
+          var falseWallet = { id: 'w1', title: 'Оценка сцены театра', desc: 'Новый спектакль в зале.', date: now, w: 1.0, clusterCount: 1 };
+          var falseScience = { id: 'w2', title: 'Контракт и брак на заводе', desc: 'Итоги проверки цеха.', date: now, w: 1.0, clusterCount: 1 };
+          assertEq('HotScore 3.0 does not falsely boost сцены/оценка', win.hotScore(falseWallet, 'ALL'), win.hotScore(plainItem, 'ALL'));
+          assertEq('HotScore 3.0 does not falsely boost контракт/брак', win.hotScore(falseScience, 'ALL'), win.hotScore(plainItem, 'ALL'));
+
+          var aiItem = { id: 'ai1', title: 'OpenAI выпустила новую модель ИИ', desc: 'Обновление нейросети GPT.', date: now, w: 1.0, clusterCount: 1 };
+          var spaceItem = { id: 'sp1', title: 'NASA показало фото Марса с телескопа', desc: 'Миссия на орбите.', date: now, w: 1.0, clusterCount: 1 };
+          assert('HotScore 3.0 boosts AI higher in AI tab than ECONOMY', win.hotScore(aiItem, 'AI') > win.hotScore(aiItem, 'ECONOMY'));
+          assert('HotScore 3.0 boosts Space higher in SPACE tab than GAMES', win.hotScore(spaceItem, 'SPACE') > win.hotScore(spaceItem, 'GAMES'));
+
+          win.state.hideRead = false;
+          var unreadScore = win.hotScore(aiItem, 'AI');
+          win.markAsRead('ai1', true);
+          var readScore = win.hotScore(aiItem, 'AI');
+          assert('HotScore 3.0 applies soft read penalty when hideRead is off', readScore < unreadScore * 0.7);
+          win.clearReadHistory();
+
+          // 16. AC-10: 8 category tabs incl. AI & SPACE, clean search placeholder (no "/"), digest & progressive 20+20
+          assertEq('AC-10 exactly 8 category tabs', doc.querySelectorAll('#tabs-grid .tab').length, 8);
+          assert('AC-10 AI and SPACE tabs exist', Boolean(doc.querySelector('.tab[data-cat="AI"]') && doc.querySelector('.tab[data-cat="SPACE"]')));
+          assert('AC-10 search placeholder omits (/)', doc.getElementById('search-input').getAttribute('placeholder').indexOf('(/)') === -1);
+          assert('AC-10 desktop kbd hint exists', Boolean(doc.getElementById('search-kbd')));
+
+          var manyItems = [];
+          for (var mi = 0; mi < 26; mi++) {
+            manyItems.push({
+              id: 'm' + mi,
+              title: 'Новость номер ' + mi,
+              desc: 'Описание события ' + mi,
+              link: 'https://example.com/' + mi,
+              src: mi % 2 === 0 ? 'РБК' : 'ТАСС',
+              lang: 'ru',
+              w: 1.0,
+              date: now - mi * 60000
+            });
+          }
+          win.state.items = manyItems;
+          win.state.sort = 'hot';
+          win.state.query = '';
+          win.state.renderLimit = 20;
+          win.renderFeed();
+          assertEq('AC-10 progressive rendering caps initial cards at 20', doc.querySelectorAll('.news-card').length, 20);
+          assert('AC-10 load-more button visible for 26 items', !doc.getElementById('load-more-wrap').classList.contains('is-hidden'));
+          assert('AC-10 Top-5 digest rendered', !doc.getElementById('top-digest').classList.contains('is-hidden') && doc.querySelectorAll('.digest-item').length === 5);
+
+          // 17. AC-11: Bookmarks JSON export/import sanitization
+          var expJson = win.buildBookmarksExportPayload([{ id: 'b1', title: 'Test', link: 'https://rbc.ru/1', src: 'РБК', date: now }]);
+          var parsedImp = win.parseBookmarksImport(expJson);
+          assert('AC-11 bookmarks export/import round-trip OK', parsedImp.ok && parsedImp.items.length === 1 && parsedImp.items[0].link === 'https://rbc.ru/1');
+          var xssImp = win.parseBookmarksImport('[{"id":"x1","title":"Bad","link":"javascript:alert(1)"}]');
+          assert('AC-11 bookmarks import sanitizes javascript: URLs', xssImp.ok && xssImp.items.length === 1 && xssImp.items[0].link === '#');
+          assert('AC-11 bookmarks import rejects corrupted JSON', !win.parseBookmarksImport('{bad').ok);
 
           var pre = document.createElement('pre');
           pre.id = 'result';
