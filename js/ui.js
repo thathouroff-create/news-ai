@@ -587,23 +587,64 @@ function closeAllModals() {
 function initAutoCompactHeader() {
   var header = document.getElementById('app-header');
   if (!header) return;
-  var lastY = window.pageYOffset || 0;
+  var isCompact = false;
+  var anchorY = window.pageYOffset || document.documentElement.scrollTop || 0;
+  var lastDir = 0; // 1 = down, -1 = up
+  var lastToggleTs = 0;
+  var COOLDOWN_MS = 400;
+  var DOWN_THRESHOLD = 64;
+  var UP_THRESHOLD = 80;
   var ticking = false;
+
+  function setCompact(next, y) {
+    if (next === isCompact) return;
+    isCompact = next;
+    lastToggleTs = Date.now();
+    anchorY = y;
+    header.classList.toggle('is-compact', isCompact);
+  }
+
   window.addEventListener('scroll', function() {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(function() {
+      var now = Date.now();
       var y = window.pageYOffset || document.documentElement.scrollTop || 0;
       var si = document.getElementById('search-input');
       var searchFocused = (si && document.activeElement === si) || Boolean(state.query.trim());
-      if (y < 48 || searchFocused || hasOpenModal()) {
-        header.classList.remove('is-compact');
-      } else if (y > 120 && y - lastY > 10) {
-        header.classList.add('is-compact');
-      } else if (lastY - y > 10) {
-        header.classList.remove('is-compact');
+
+      // Always expand near top, while searching, or when a modal is open
+      if (y < 36 || searchFocused || hasOpenModal()) {
+        setCompact(false, y);
+        anchorY = y;
+        lastDir = 0;
+        ticking = false;
+        return;
       }
-      lastY = y;
+
+      // Lock out synthetic scroll-reflow events emitted during the CSS height transition
+      if (now - lastToggleTs < COOLDOWN_MS) {
+        anchorY = y;
+        ticking = false;
+        return;
+      }
+
+      var delta = y - anchorY;
+      var dir = delta > 0 ? 1 : (delta < 0 ? -1 : 0);
+      if (dir !== 0 && lastDir !== 0 && dir !== lastDir) {
+        // Direction reversed: re-anchor cleanly so tiny wobbles never accumulate
+        anchorY = y;
+        lastDir = dir;
+        ticking = false;
+        return;
+      }
+      if (dir !== 0) lastDir = dir;
+
+      if (!isCompact && y > 180 && delta >= DOWN_THRESHOLD) {
+        setCompact(true, y);
+      } else if (isCompact && delta <= -UP_THRESHOLD) {
+        setCompact(false, y);
+      }
       ticking = false;
     });
   }, { passive: true });
