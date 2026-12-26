@@ -22,8 +22,9 @@ jobs:
 
       - name: Stage clean frontend bundle
         run: |
-          mkdir -p .dist/icons
-          cp index.html styles.css app.js sw.js manifest.json VERSION .dist/
+          mkdir -p .dist/icons .dist/js
+          cp index.html styles.css sw.js manifest.json VERSION .dist/
+          cp -r js/* .dist/js/
           cp -r icons/* .dist/icons/
 
       - name: Deploy to GitHub Pages
