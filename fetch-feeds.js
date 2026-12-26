@@ -1,12 +1,13 @@
 /**
- * NEWS AI v4.0 — Unified Serverless Data Pipeline (fetch-feeds.js)
+ * NEWS AI v4.4 — Unified Serverless Data Pipeline (fetch-feeds.js)
  * Features:
  *  - Accurate RFC-2822 & ISO-8601 date parser (fixes 100% broken RU dates)
- *  - Multi-URL publisher fallbacks (fixes RBC & N+1 404s) + last-known-good retention
+ *  - Multi-URL publisher fallbacks (RBC, N+1, Nature) + last-known-good retention
  *  - Per-category weight (w) preservation + URL canonicalization (strips utm_*)
  *  - Full HTML entity decoder + extended fullText extraction for Instant Reader Mode
- *  - Cross-source Story Clustering (Jaccard token similarity) + Source Diversity Cap
- *  - Server-side EN->RU batch pre-translation with persistent cache across runs
+ *  - Semantic Story Clustering (RU/EN stopwords + Overlap/Jaccard + real clusterItems)
+ *  - Batched EN->RU pre-translation (concurrency=4, 120ms pacing + MyMemory fallback)
+ *  - Compact JSON serialization (<=60 items/category, strips null/redundant fields)
  *  - Bundled 7-day CBR currency history (Nominal-normalized) + Open-Meteo default weather
  */
 
@@ -15,10 +16,10 @@ const fs = require('fs');
 const path = require('path');
 
 const parser = new Parser({
-  timeout: 10000,
+  timeout: 12000,
   headers: {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    'Accept': 'application/rss+xml, application/xml, text/xml, */*'
+    'Accept': 'application/atom+xml, application/rss+xml, application/xml, text/xml, */*'
   },
   customFields: {
     item: [
@@ -54,7 +55,7 @@ const FEEDS = {
   ],
   ECONOMY: [
     { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.40 },
-    { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss'],                                           lang: 'ru', w: 1.35 },
+    { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.35 },
     { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.25 },
     { id: 'bbc_biz',    name: 'BBC Business',  urls: ['https://feeds.bbci.co.uk/news/business/rss.xml'],                                              lang: 'en', w: 1.10, vpnHint: true }
   ],
@@ -62,7 +63,7 @@ const FEEDS = {
     { id: 'nplus1',     name: 'N+1',           urls: ['https://nplus1.ru/rss', 'https://nplus1.ru/rss/feed/main'],                                    lang: 'ru', w: 1.40 },
     { id: 'naked_sci',  name: 'Naked Science', urls: ['https://naked-science.ru/feed'],                                                               lang: 'ru', w: 1.20 },
     { id: 'physorg',    name: 'Phys.org',      urls: ['https://phys.org/rss-feed/'],                                                                  lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'nature',     name: 'Nature',        urls: ['https://www.nature.com/nature.rss'],                                                           lang: 'en', w: 1.30, vpnHint: false },
+    { id: 'nature',     name: 'Nature',        urls: ['https://www.nature.com/nature.rss', 'https://www.nature.com/ncomms.rss', 'https://www.nature.com/srep.rss'], lang: 'en', w: 1.30, vpnHint: false },
     { id: 'sciencedaily', name: 'ScienceDaily',urls: ['https://www.sciencedaily.com/rss/top/science.xml'],                                           lang: 'en', w: 1.25, vpnHint: false }
   ],
   GAMES: [
@@ -79,6 +80,38 @@ const NAMED_ENTITIES = {
   laquo: '«', raquo: '»', mdash: '—', ndash: '–', hellip: '…',
   bull: '•', copy: '©', reg: '®', trade: '™', rub: '₽', euro: '€'
 };
+
+const STOPWORDS = new Set([
+  // Russian journalistic filler words & stems
+  'после', 'стало', 'более', 'менее', 'заявил', 'заяви', 'расска', 'сообщи', 'назвал', 'назва',
+  'оценил', 'россии', 'россий', 'страны', 'году', 'года', 'может', 'могут', 'будет', 'будут',
+  'этого', 'этом', 'через', 'также', 'только', 'новый', 'новая', 'новые', 'новых', 'время',
+  'против', 'между', 'перед', 'около', 'почти', 'почему', 'когда', 'чтобы', 'которы', 'котора',
+  'которо', 'должен', 'могла', 'сможет', 'объяви', 'отмети', 'показа', 'оказал', 'начали', 'начала',
+  'выясни', 'узнали', 'призва', 'решили', 'создал', 'получи', 'сделал', 'произо', 'словам', 'мнению',
+  // English filler words & stems
+  'about', 'after', 'again', 'agains', 'becaus', 'before', 'being', 'betwee', 'could', 'first',
+  'from', 'have', 'into', 'more', 'most', 'news', 'over', 'report', 'said', 'says', 'should',
+  'some', 'than', 'that', 'their', 'them', 'then', 'there', 'these', 'they', 'this', 'under',
+  'what', 'when', 'where', 'which', 'while', 'will', 'with', 'would', 'your', 'just', 'make'
+]);
+
+const SHORT_KEY_TOKENS = new Set([
+  'сша', 'цб', 'рф', 'ии', 'оон', 'ввп', 'аэс', 'мкс', 'мид', 'фсб', 'фнс', 'сми', 'нк', 'ес',
+  'gta', 'amd', 'arm', 'ios', 'api', 'gdp', 'fed', 'oil', 'ai', 'gpu', 'cpu', 'xbox', 'ps5'
+]);
+
+const MAX_ITEMS_PER_CATEGORY = 60;
+const TRANSLATE_CONCURRENCY = 4;
+const TRANSLATE_DELAY_MS = 120;
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function hasCyrillic(str) {
+  return Boolean(str && /[а-яё]/i.test(String(str)));
+}
 
 function decodeEntities(str) {
   if (!str) return '';
@@ -160,17 +193,21 @@ async function fetchSourceWithFallback(sourceDef) {
         if (link === '#') continue;
 
         let img = null;
-        if (it.enclosure && it.enclosure.url && /^https?:\/\//i.test(it.enclosure.url)) {
-          img = it.enclosure.url;
+        if (it.enclosure && it.enclosure.url) {
+          const safeEnc = canonicalizeUrl(it.enclosure.url);
+          if (safeEnc !== '#') img = safeEnc;
         } else {
           const rawHtml = (it.contentEncoded || '') + (it.description || '') + (it.content || '');
           const m = rawHtml.match(/<img[^>]+src=["'](https?:\/\/[^"'>\s]+)/i);
-          if (m) img = m[1];
+          if (m) {
+            const safeImg = canonicalizeUrl(m[1]);
+            if (safeImg !== '#') img = safeImg;
+          }
         }
 
         const rawBody = it.yandexFullText || it.fullTextTag || it.contentEncoded || it.description || it.content || '';
         const desc = cleanText(it.description || rawBody, 210);
-        const fullText = cleanText(rawBody, 1100);
+        const fullText = cleanText(rawBody, 950);
 
         items.push({
           id: makeId(link),
@@ -190,7 +227,7 @@ async function fetchSourceWithFallback(sourceDef) {
       }
       if (items.length > 0) {
         console.log(`[OK] ${sourceDef.name} (${url}): ${items.length} items`);
-        return items.slice(0, 22);
+        return items.slice(0, 20);
       }
     } catch (err) {
       console.warn(`[WARN] ${sourceDef.name} failed on ${url}: ${err.message}`);
@@ -199,38 +236,163 @@ async function fetchSourceWithFallback(sourceDef) {
   return [];
 }
 
-async function translateTextServer(text) {
+async function translateGtx(text) {
   if (!text || !text.trim()) return null;
   try {
-    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=' + encodeURIComponent(text.slice(0, 500));
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=' + encodeURIComponent(text.slice(0, 1450));
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(7000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+    });
     if (!res.ok) return null;
     const d = await res.json();
     if (d && Array.isArray(d[0])) {
-      const translated = d[0].map(part => part[0]).join('');
-      if (/[а-яё]/i.test(translated)) return translated;
+      const translated = d[0].map(part => (part && part[0]) ? part[0] : '').join('').trim();
+      if (hasCyrillic(translated)) return translated;
     }
   } catch {}
   return null;
 }
 
-function tokenizeTitle(title) {
-  return String(title || '')
-    .toLowerCase()
-    .replace(/[^a-zа-яё0-9\s]/gi, ' ')
-    .split(/\s+/)
-    .filter(w => w.length >= 4)
-    .map(w => w.slice(0, 6)); // stem prefix
+async function translateMyMemory(text) {
+  if (!text || !text.trim()) return null;
+  try {
+    const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text.slice(0, 460)) + '&langpair=en|ru';
+    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (!res.ok) return null;
+    const d = await res.json();
+    const translated = d && d.responseData && d.responseData.translatedText ? String(d.responseData.translatedText).trim() : '';
+    if (hasCyrillic(translated) && !/MYMEMORY WARNING/i.test(translated)) return translated;
+  } catch {}
+  return null;
 }
 
-function jaccardSimilarity(tokensA, tokensB) {
-  if (!tokensA.length || !tokensB.length) return 0;
+async function translateItemBatched(it) {
+  const title = (it.title || '').trim();
+  const desc = (it.desc || '').trim();
+  const hasDesc = Boolean(desc);
+  const hasFull = Boolean(it.fullText && it.fullText.trim() && it.fullText.trim() !== desc);
+  const full = hasFull ? it.fullText.trim().slice(0, 820) : '';
+
+  // Single packed GTX request per article using numeric sentinel delimiters mapped explicitly by role
+  let packed = title;
+  if (hasDesc) packed += '\n[[[991]]]\n' + desc;
+  if (hasFull) packed += '\n[[[992]]]\n' + full;
+
+  const hasSentinelResidue = (s) => Boolean(s && /\[\[\[?\s*99[12]\s*\]\]\]?/.test(s));
+  let tRu = null, dRu = null, fRu = null;
+
+  if (packed.length <= 1400) {
+    const res = await translateGtx(packed);
+    if (res) {
+      if (!hasDesc && !hasFull) {
+        if (hasCyrillic(res) && !hasSentinelResidue(res)) tRu = res.trim();
+      } else if (hasDesc && !hasFull) {
+        const seg = res.split(/\s*\[\[\[?\s*991\s*\]\]\]?\s*/);
+        if (seg.length === 2 && !hasSentinelResidue(seg[0]) && !hasSentinelResidue(seg[1])) {
+          if (hasCyrillic(seg[0])) tRu = seg[0].trim();
+          if (hasCyrillic(seg[1])) dRu = seg[1].trim();
+        }
+      } else if (!hasDesc && hasFull) {
+        const seg = res.split(/\s*\[\[\[?\s*992\s*\]\]\]?\s*/);
+        if (seg.length === 2 && !hasSentinelResidue(seg[0]) && !hasSentinelResidue(seg[1])) {
+          if (hasCyrillic(seg[0])) tRu = seg[0].trim();
+          if (hasCyrillic(seg[1])) fRu = seg[1].trim();
+        }
+      } else {
+        // Both desc and full present: require BOTH delimiters intact so fullText NEVER leaks into descRu
+        const seg1 = res.split(/\s*\[\[\[?\s*991\s*\]\]\]?\s*/);
+        if (seg1.length === 2) {
+          if (hasCyrillic(seg1[0]) && !hasSentinelResidue(seg1[0])) tRu = seg1[0].trim();
+          const seg2 = seg1[1].split(/\s*\[\[\[?\s*992\s*\]\]\]?\s*/);
+          if (seg2.length === 2 && !hasSentinelResidue(seg2[0]) && !hasSentinelResidue(seg2[1])) {
+            if (hasCyrillic(seg2[0])) dRu = seg2[0].trim();
+            if (hasCyrillic(seg2[1])) fRu = seg2[1].trim();
+          }
+        }
+      }
+
+      if (tRu && (!hasDesc || dRu) && (!hasFull || fRu)) {
+        it.titleRu = tRu;
+        it.descRu = dRu;
+        it.fullTextRu = fRu || dRu || null;
+        return true;
+      }
+    }
+  }
+
+  // Fallback path: translate only missing fields independently (GTX -> MyMemory)
+  if (!hasCyrillic(tRu)) {
+    tRu = await translateGtx(title);
+    if (!hasCyrillic(tRu)) tRu = await translateMyMemory(title);
+  }
+  if (hasDesc && !hasCyrillic(dRu)) {
+    await sleep(80);
+    dRu = await translateGtx(desc);
+    if (!hasCyrillic(dRu)) dRu = await translateMyMemory(desc);
+  }
+  if (hasFull && !hasCyrillic(fRu)) {
+    await sleep(80);
+    fRu = await translateGtx(full);
+  }
+  if (hasCyrillic(tRu)) it.titleRu = tRu;
+  if (hasCyrillic(dRu)) it.descRu = dRu;
+  it.fullTextRu = hasCyrillic(fRu) ? fRu : (it.descRu || null);
+  return Boolean(it.titleRu);
+}
+
+async function runWithPool(tasks, concurrency, delayMs) {
+  let cursor = 0;
+  let okCount = 0;
+  async function worker() {
+    while (cursor < tasks.length) {
+      const idx = cursor++;
+      const ok = await tasks[idx]();
+      if (ok) okCount++;
+      if (delayMs > 0 && cursor < tasks.length) await sleep(delayMs);
+    }
+  }
+  const workers = [];
+  const count = Math.min(concurrency, tasks.length);
+  for (let i = 0; i < count; i++) workers.push(worker());
+  await Promise.all(workers);
+  return okCount;
+}
+
+function tokenizeTitle(title) {
+  const words = String(title || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^a-zа-я0-9\s]/gi, ' ')
+    .split(/\s+/);
+  const out = new Set();
+  for (const raw of words) {
+    if (!raw) continue;
+    if (SHORT_KEY_TOKENS.has(raw)) {
+      out.add(raw);
+      continue;
+    }
+    if (raw.length < 4) continue;
+    const stem = raw.slice(0, 6);
+    if (STOPWORDS.has(raw) || STOPWORDS.has(stem)) continue;
+    out.add(stem);
+  }
+  return Array.from(out);
+}
+
+function similarityMetrics(tokensA, tokensB) {
+  if (!tokensA.length || !tokensB.length) return { inter: 0, jaccard: 0, overlap: 0 };
   const setA = new Set(tokensA);
   const setB = new Set(tokensB);
   let inter = 0;
   for (const t of setA) if (setB.has(t)) inter++;
   const union = setA.size + setB.size - inter;
-  return union > 0 ? inter / union : 0;
+  const minSize = Math.min(setA.size, setB.size);
+  return {
+    inter,
+    jaccard: union > 0 ? inter / union : 0,
+    overlap: minSize > 0 ? inter / minSize : 0
+  };
 }
 
 function clusterAndDiversify(items) {
@@ -239,27 +401,56 @@ function clusterAndDiversify(items) {
     const tokens = tokenizeTitle(it.titleRu || it.title);
     let matched = null;
     for (const c of clusters) {
-      if (c.src !== it.src && Math.abs(c.date - it.date) < 18 * 3600 * 1000) {
-        const sim = jaccardSimilarity(c._tokens, tokens);
-        if (sim >= 0.34) { matched = c; break; }
+      if (c.src !== it.src && Math.abs(c.date - it.date) < 24 * 3600 * 1000) {
+        const m = similarityMetrics(c._tokens, tokens);
+        if ((m.overlap >= 0.45 && m.inter >= 2) || m.jaccard >= 0.28 || m.inter >= 3) {
+          matched = c;
+          break;
+        }
       }
     }
     if (matched) {
-      matched.clusterCount = (matched.clusterCount || 1) + 1;
       if (!matched.alsoSources.includes(it.src)) matched.alsoSources.push(it.src);
+      matched.clusterCount = 1 + matched.alsoSources.length;
+
+      if (!matched.clusterItems.length) {
+        matched.clusterItems.push({
+          src: matched.src,
+          date: matched.date,
+          title: matched.titleRu || matched.title,
+          link: matched.link
+        });
+      }
+      if (!matched.clusterItems.some(ci => ci.link === it.link || ci.src === it.src)) {
+        matched.clusterItems.push({
+          src: it.src,
+          date: it.date,
+          title: it.titleRu || it.title,
+          link: it.link
+        });
+      }
+
       if (!matched.img && it.img) matched.img = it.img;
       if ((it.fullText || '').length > (matched.fullText || '').length) matched.fullText = it.fullText;
+      if ((it.fullTextRu || '').length > (matched.fullTextRu || '').length) matched.fullTextRu = it.fullTextRu;
     } else {
       clusters.push({
         ...it,
         clusterCount: 1,
         alsoSources: [],
+        clusterItems: [],
         _tokens: tokens
       });
     }
   }
 
-  clusters.forEach(c => delete c._tokens);
+  clusters.forEach(c => {
+    delete c._tokens;
+    if (c.clusterItems && c.clusterItems.length > 0) {
+      c.clusterItems.sort((a, b) => a.date - b.date);
+      c.clusterItems = c.clusterItems.slice(0, 4);
+    }
+  });
   clusters.sort((a, b) => b.date - a.date);
 
   // Enforce diversity: max 2 consecutive articles from same publisher
@@ -276,7 +467,30 @@ function clusterAndDiversify(items) {
     }
     diversified.push(pool.splice(idx, 1)[0]);
   }
-  return diversified;
+  return diversified.slice(0, MAX_ITEMS_PER_CATEGORY).map(compactItem);
+}
+
+function compactItem(it) {
+  const out = {
+    id: it.id,
+    title: it.title,
+    link: it.link,
+    desc: it.desc || '',
+    date: it.date,
+    src: it.src,
+    lang: it.lang,
+    w: it.w
+  };
+  if (it.fullText && it.fullText !== it.desc) out.fullText = it.fullText;
+  if (it.img) out.img = it.img;
+  if (it.vpnHint) out.vpnHint = true;
+  if (it.titleRu) out.titleRu = it.titleRu;
+  if (it.descRu) out.descRu = it.descRu;
+  if (it.fullTextRu && it.fullTextRu !== it.descRu) out.fullTextRu = it.fullTextRu;
+  if (it.clusterCount && it.clusterCount > 1) out.clusterCount = it.clusterCount;
+  if (it.alsoSources && it.alsoSources.length > 0) out.alsoSources = it.alsoSources;
+  if (it.clusterItems && it.clusterItems.length > 0) out.clusterItems = it.clusterItems;
+  return out;
 }
 
 async function fetchCbrRatesHistory() {
@@ -302,7 +516,14 @@ async function fetchCbrRatesHistory() {
       eur.unshift(+(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2));
       cny.unshift(+(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2));
       if (!d.PreviousURL) break;
-      url = d.PreviousURL.startsWith('http') ? d.PreviousURL : 'https:' + d.PreviousURL;
+      const candidate = d.PreviousURL.startsWith('//') ? ('https:' + d.PreviousURL) : String(d.PreviousURL);
+      try {
+        const parsedPrev = new URL(candidate);
+        if (parsedPrev.protocol !== 'https:' || parsedPrev.hostname !== 'www.cbr-xml-daily.ru') break;
+        url = parsedPrev.toString();
+      } catch {
+        break;
+      }
     } catch {
       break;
     }
@@ -343,7 +564,13 @@ async function main() {
       if (prevSnapshot && prevSnapshot.data) {
         for (const cat of Object.keys(prevSnapshot.data)) {
           for (const it of prevSnapshot.data[cat] || []) {
-            if (it.titleRu) prevTransMap.set(it.id, { titleRu: it.titleRu, descRu: it.descRu, fullTextRu: it.fullTextRu });
+            if (hasCyrillic(it.titleRu)) {
+              prevTransMap.set(it.id, {
+                titleRu: it.titleRu,
+                descRu: it.descRu || null,
+                fullTextRu: it.fullTextRu || it.descRu || null
+              });
+            }
             if (!prevSourceItems.has(it.src)) prevSourceItems.set(it.src, []);
             prevSourceItems.get(it.src).push(it);
           }
@@ -363,6 +590,7 @@ async function main() {
   console.log(`Fetching ${uniqueSources.size} unique news publishers...`);
   const rawBySourceId = new Map();
   const failedSources = [];
+  const toTranslate = [];
 
   await Promise.all(
     Array.from(uniqueSources.values()).map(async srcDef => {
@@ -374,23 +602,16 @@ async function main() {
       } else if (items.length === 0) {
         failedSources.push(srcDef.name);
       }
-      // Server-side EN->RU pre-translation
+
       for (const it of items) {
         if (it.lang === 'en') {
           const cached = prevTransMap.get(it.id);
-          if (cached && cached.titleRu && /[а-яё]/i.test(cached.titleRu)) {
+          if (cached && hasCyrillic(cached.titleRu) && (!it.desc || hasCyrillic(cached.descRu))) {
             it.titleRu = cached.titleRu;
             it.descRu = cached.descRu;
             it.fullTextRu = cached.fullTextRu || cached.descRu;
           } else {
-            const [tRu, dRu, fRu] = await Promise.all([
-              translateTextServer(it.title),
-              translateTextServer(it.desc),
-              it.fullText ? translateTextServer(it.fullText) : Promise.resolve(null)
-            ]);
-            it.titleRu = tRu;
-            it.descRu = dRu;
-            it.fullTextRu = fRu || dRu;
+            toTranslate.push(it);
           }
         }
       }
@@ -398,8 +619,20 @@ async function main() {
     })
   );
 
+  // Rate-limited pooled EN->RU batch translation (prevents 429 storms)
+  if (toTranslate.length > 0) {
+    console.log(`Translating ${toTranslate.length} new EN articles (concurrency=${TRANSLATE_CONCURRENCY})...`);
+    const translatedCount = await runWithPool(
+      toTranslate.map(it => () => translateItemBatched(it)),
+      TRANSLATE_CONCURRENCY,
+      TRANSLATE_DELAY_MS
+    );
+    console.log(`Translated ${translatedCount}/${toTranslate.length} EN articles.`);
+  }
+
   // Build categories preserving each category's specific source weight (cfg.w)
   const output = {};
+  let totalClusters = 0;
   for (const cat of Object.keys(FEEDS)) {
     let catItems = [];
     for (const cfg of FEEDS[cat]) {
@@ -417,6 +650,9 @@ async function main() {
       }
     }
     output[cat] = clusterAndDiversify(deduped);
+    const catClusters = output[cat].filter(x => x.clusterCount && x.clusterCount > 1).length;
+    totalClusters += catClusters;
+    console.log(`[CAT ${cat}] items=${output[cat].length} | clusters=${catClusters}`);
   }
 
   const [rates, weather] = await Promise.all([
@@ -427,7 +663,7 @@ async function main() {
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 
   const payload = {
-    version: '4.0',
+    version: '4.4',
     ts: Date.now(),
     health: {
       okSources: uniqueSources.size - failedSources.length,
@@ -438,8 +674,9 @@ async function main() {
     data: output
   };
 
-  fs.writeFileSync(outFile, JSON.stringify(payload));
-  console.log(`Successfully wrote v4.0 snapshot to ${outFile}`);
+  const jsonStr = JSON.stringify(payload);
+  fs.writeFileSync(outFile, jsonStr);
+  console.log(`Successfully wrote v4.4 snapshot (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${outFile}`);
 }
 
 main();

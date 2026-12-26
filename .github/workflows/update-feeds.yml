@@ -7,55 +7,115 @@ on:
     types: [fetch-news]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: gh-pages-deploy
   cancel-in-progress: false
 
 jobs:
-  fetch-and-deploy:
+  # Job 1: Zero-privilege ingestion & translation (no GITHUB_TOKEN / no write permissions on disk)
+  fetch-feeds:
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - name: Checkout main branch
-        uses: actions/checkout@v4
+      - name: Checkout main branch (credential-free)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
 
-      - name: Install Dependencies Safely
-        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install Pinned Dependencies Safely
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Clone gh-pages branch & restore previous snapshot for cache reuse
+      - name: Fetch previous public snapshot read-only for translation cache reuse
         run: |
-          git clone --branch gh-pages --depth 1 https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git gh-pages-dir
-          if [ -f gh-pages-dir/data/latest.json ]; then
-            mkdir -p data
-            cp gh-pages-dir/data/latest.json data/latest.json
-          fi
+          mkdir -p data
+          curl -fsSL --max-time 15 "https://thathouroff-create.github.io/news-ai/data/latest.json" -o data/latest.json || rm -f data/latest.json
 
-      - name: Fetch Feeds & Build v4.0 Snapshot
+      - name: Fetch Feeds & Build v4.4 Snapshot
         run: node fetch-feeds.js
 
-      - name: Commit data to gh-pages branch with rebase retry
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+      - name: Upload verified snapshot artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: news-ai-snapshot
+          path: data/latest.json
+          retention-days: 1
+          if-no-files-found: error
 
-          cp -r data gh-pages-dir/
-          cd gh-pages-dir
+  # Job 2: Isolated publish job (validates JSON schema, never runs untrusted npm/Node code)
+  publish-snapshot:
+    needs: fetch-feeds
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout gh-pages branch (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download snapshot artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: news-ai-snapshot
+          path: incoming
+
+      - name: Validate snapshot integrity and schema
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          p = 'incoming/latest.json'
+          size = os.path.getsize(p)
+          if size < 1000 or size > 2_000_000:
+              sys.exit(f'Unexpected snapshot size: {size} bytes')
+          with open(p, 'r', encoding='utf-8') as f:
+              d = json.load(f)
+          assert isinstance(d, dict) and d.get('version') == '4.4', 'Invalid version'
+          assert isinstance(d.get('ts'), (int, float)), 'Invalid ts'
+          data = d.get('data')
+          assert isinstance(data, dict) and len(data.get('ALL', [])) > 0, 'Empty ALL category'
+          print(f'Validated snapshot OK: {size} bytes, ALL={len(data["ALL"])} items')
+          PY
+          mkdir -p data
+          cp incoming/latest.json data/latest.json
+          rm -rf incoming
+
+      - name: Commit and push data/latest.json with ephemeral auth & strict retry check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
           git add data/latest.json
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "Automated v4.0 feed update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          git commit -m "Automated v4.4 feed update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+
+          AUTH_B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH_B64"
+          pushed=0
           for i in 1 2 3; do
-            git pull --rebase origin gh-pages && git push origin gh-pages && break
+            if git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${AUTH_B64}" pull --rebase origin gh-pages && \
+               git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${AUTH_B64}" push origin gh-pages; then
+              pushed=1
+              break
+            fi
+            git rebase --abort 2>/dev/null || true
             sleep 3
           done
+          if [ "$pushed" -ne 1 ]; then
+            echo "ERROR: Failed to push snapshot after 3 attempts" >&2
+            exit 1
+          fi
