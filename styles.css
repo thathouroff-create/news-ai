@@ -159,14 +159,22 @@ a{color:inherit;text-decoration:none}
 .icon-btn.spinning svg{animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* ── Search + Sort Toolbar (Auto-Compact on Scroll Down) ── */
+/* ── Search + Sort Toolbar (Silky GPU grid-template-rows collapse on scroll down) ── */
 .header-controls-row{
+  display:grid;grid-template-rows:1fr;overflow-anchor:none;
+  transition:grid-template-rows .30s cubic-bezier(.22,1,.36,1);
+}
+.header-controls-inner{
   display:flex;flex-direction:column;gap:6px;padding:0 12px 6px;
-  max-height:140px;opacity:1;overflow:hidden;overflow-anchor:none;
-  transition:max-height .22s var(--ease-out),opacity .18s var(--ease-out),padding .22s var(--ease-out);
+  overflow:hidden;opacity:1;transform:translateY(0);
+  transition:opacity .22s var(--ease-out),transform .30s cubic-bezier(.22,1,.36,1),padding .30s cubic-bezier(.22,1,.36,1);
+  will-change:transform,opacity;
 }
 .app-header.is-compact .header-controls-row{
-  max-height:0;opacity:0;padding-top:0;padding-bottom:0;pointer-events:none;
+  grid-template-rows:0fr;pointer-events:none;
+}
+.app-header.is-compact .header-controls-inner{
+  opacity:0;transform:translateY(-8px);padding-top:0;padding-bottom:0;
 }
 .search-bar{position:relative;flex:1;min-width:0}
 .search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--c-text3);pointer-events:none}
@@ -427,7 +435,7 @@ html[data-theme="light"] .badge-source.src-tone-habr{background:rgba(3,105,161,.
 @media(min-width:768px){
   .pwa-banner{display:none!important}
   .header-top{padding:10px 18px}
-  .header-controls-row{flex-direction:row;align-items:center;justify-content:space-between;padding:0 18px 8px;gap:14px}
+  .header-controls-inner{flex-direction:row;align-items:center;justify-content:space-between;padding:0 18px 8px;gap:14px}
   .tabs-grid{padding:0 18px 10px;gap:8px}
   .feed-container{max-width:960px;padding:12px 18px 80px}
   .news-feed{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -447,7 +455,7 @@ html[data-theme="light"] .badge-source.src-tone-habr{background:rgba(3,105,161,.
   .brand-name{display:none}
   .header-top{padding:7px 10px;gap:4px}
   .pill{padding:4px 7px;font-size:10.5px}
-  .header-controls-row,.tabs-grid,.banners-wrap{padding-left:10px;padding-right:10px}
+  .header-controls-inner,.tabs-grid,.banners-wrap{padding-left:10px;padding-right:10px}
   .act{padding:4px 7px}
 }
 
