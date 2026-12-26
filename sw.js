@@ -1,9 +1,12 @@
-const CACHE_NAME = 'news-ai-v4.3';
+'use strict';
+
+const APP_VERSION = '4.4.0';
+const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.3',
-  './app.js?v=4.3',
+  './styles.css?v=4.4',
+  './app.js?v=4.4',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
@@ -11,28 +14,48 @@ const STATIC_ASSETS = [
   './icons/icon-512.png'
 ];
 
+// High-cardinality query-keyed translation APIs are already bounded in localStorage['news_tr'] (<=300).
+// Caching them in CacheStorage causes unbounded origin quota growth and cross-query poisoning.
+const BYPASS_CACHE_HOSTS = new Set([
+  'translate.googleapis.com',
+  'api.mymemory.translated.net'
+]);
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(STATIC_ASSETS))
-      .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((names) => Promise.all(
-        names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))
+        names.filter((n) => n.startsWith('news-ai-') && n !== CACHE_NAME).map((n) => caches.delete(n))
       ))
       .then(() => self.clients.claim())
   );
 });
 
 function fetchWithTimeout(request, ms) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), ms);
-    fetch(request)
+    timer = setTimeout(() => {
+      if (controller) {
+        try { controller.abort(); } catch {}
+      }
+      reject(new Error('timeout'));
+    }, ms);
+    const opts = controller ? { signal: controller.signal } : undefined;
+    fetch(request, opts)
       .then((res) => {
         clearTimeout(timer);
         resolve(res);
@@ -44,29 +67,52 @@ function fetchWithTimeout(request, ms) {
   });
 }
 
+// Scoped CacheStorage helpers (never search sibling PWAs on shared github.io origin)
+function matchOwnCache(req, options) {
+  return caches.open(CACHE_NAME).then((cache) => cache.match(req, options));
+}
+
+function putOwnCache(event, req, response) {
+  const clone = response.clone();
+  const writePromise = caches.open(CACHE_NAME)
+    .then((cache) => cache.put(req, clone))
+    .catch(() => {});
+  if (event && typeof event.waitUntil === 'function') {
+    event.waitUntil(writePromise);
+  }
+}
+
+function hasContentType(response, pattern) {
+  const ct = (response && response.headers && response.headers.get('content-type')) || '';
+  return pattern.test(ct);
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Never intercept cross-origin images with JSON fallbacks; let browser handle <img> natively
-  if (event.request.destination === 'image' && new URL(event.request.url).origin !== self.location.origin) {
+  const url = new URL(event.request.url);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+
+  // Never intercept cross-origin images or high-cardinality translation endpoints
+  if (event.request.destination === 'image' && url.origin !== self.location.origin) {
+    return;
+  }
+  if (BYPASS_CACHE_HOSTS.has(url.hostname)) {
     return;
   }
 
-  const url = new URL(event.request.url);
-
-  // Canonicalize ./data/latest.json?t=... so CacheStorage holds only the newest snapshot
+  // Canonicalize ./data/latest.json?t=... so CacheStorage holds only the newest validated JSON snapshot
   if (url.origin === self.location.origin && url.pathname.endsWith('/data/latest.json')) {
     const canonicalReq = new Request(url.origin + url.pathname);
     event.respondWith(
       fetchWithTimeout(event.request, 4500)
         .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(canonicalReq, clone));
+          if (response && response.status === 200 && hasContentType(response, /application\/json/i)) {
+            putOwnCache(event, canonicalReq, response);
           }
           return response;
         })
-        .catch(() => caches.match(canonicalReq).then((r) =>
+        .catch(() => matchOwnCache(canonicalReq).then((r) =>
           r || new Response(JSON.stringify({ error: 'offline', data: {} }), {
             status: 503,
             headers: { 'Content-Type': 'application/json' }
@@ -76,18 +122,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // External API calls (currency, weather, translate, RSS fallback)
+  // External API calls (CBR currency rates, Open-Meteo weather) — exact URL matching (no ignoreSearch poisoning)
   if (url.origin !== self.location.origin) {
     event.respondWith(
       fetchWithTimeout(event.request, 5000)
         .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+          if (response && response.status === 200 && hasContentType(response, /json|javascript/i)) {
+            putOwnCache(event, event.request, response);
           }
           return response;
         })
-        .catch(() => caches.match(event.request, { ignoreSearch: true }).then((r) =>
+        .catch(() => matchOwnCache(event.request).then((r) =>
           r || new Response(JSON.stringify({ error: 'offline' }), {
             status: 503,
             headers: { 'Content-Type': 'application/json' }
@@ -97,18 +142,35 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static shell assets — Network-First with fast fallback to cache
+  // Explicit Network-First for HTML document navigations -> fallback ONLY to cached index.html
+  if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+    event.respondWith(
+      fetchWithTimeout(event.request, 3500)
+        .then((response) => {
+          if (response && response.status === 200 && hasContentType(response, /text\/html/i)) {
+            putOwnCache(event, './index.html', response);
+          }
+          return response;
+        })
+        .catch(() => matchOwnCache('./index.html'))
+    );
+    return;
+  }
+
+  // Same-origin non-document static assets — Network-First with destination-aware offline fallback
+  // (NEVER return index.html for failed images, scripts, or CSS!)
   event.respondWith(
     fetchWithTimeout(event.request, 3500)
       .then((response) => {
         if (response && response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+          putOwnCache(event, event.request, response);
         }
         return response;
       })
-      .catch(() => caches.match(event.request, { ignoreSearch: true }).then((r) =>
-        r || caches.match('./index.html')
-      ))
+      .catch(() => matchOwnCache(event.request, { ignoreSearch: true }).then((r) => {
+        if (r) return r;
+        if (event.request.destination === 'image') return Response.error();
+        return new Response('', { status: 503, statusText: 'Offline' });
+      }))
   );
 });
