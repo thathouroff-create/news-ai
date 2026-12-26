@@ -19,7 +19,7 @@
 
   <link rel="preconnect" href="https://www.cbr-xml-daily.ru">
   <link rel="preconnect" href="https://api.open-meteo.com">
-  <link rel="stylesheet" href="styles.css?v=4.5.2">
+  <link rel="stylesheet" href="styles.css?v=4.5.3">
 </head>
 <body>
 
@@ -47,8 +47,9 @@
         </div>
       </div>
 
-      <!-- Search + Sort Toolbar (Responsive: stacked on mobile, unified bar on desktop) -->
+      <!-- Search + Sort Toolbar (Smooth grid-rows collapse on scroll down) -->
       <div class="header-controls-row">
+        <div class="header-controls-inner">
         <div class="search-bar">
           <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="search" id="search-input" class="search-input" placeholder="Поиск по новостям и источникам…" autocomplete="off" aria-label="Поиск новостей">
@@ -66,6 +67,7 @@
             <div class="seg-indicator" id="seg-indicator" aria-hidden="true"></div>
           </div>
           <span class="feed-count" id="feed-status" role="status" aria-live="polite"></span>
+        </div>
         </div>
       </div>
 
@@ -255,10 +257,10 @@
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/core.js?v=4.5.2"></script>
-  <script src="js/storage.js?v=4.5.2"></script>
-  <script src="js/ranking.js?v=4.5.2"></script>
-  <script src="js/ui.js?v=4.5.2"></script>
-  <script src="js/app.js?v=4.5.2"></script>
+  <script src="js/core.js?v=4.5.3"></script>
+  <script src="js/storage.js?v=4.5.3"></script>
+  <script src="js/ranking.js?v=4.5.3"></script>
+  <script src="js/ui.js?v=4.5.3"></script>
+  <script src="js/app.js?v=4.5.3"></script>
 </body>
 </html>

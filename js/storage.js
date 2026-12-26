@@ -86,9 +86,12 @@ function loadMutedSources() {
   return out;
 }
 
+var FEED_CACHE_SCHEMA = '4.5.3';
+
 function loadFeedCache(key) {
   var cached = safeJSON(safeStorageGet(key), null);
   if (!cached || typeof cached !== 'object' || !Array.isArray(cached.items)) return null;
+  if (cached.v !== FEED_CACHE_SCHEMA) return null;
   var validItems = cached.items.filter(isValidNewsItem);
   if (!validItems.length) return null;
   return {
