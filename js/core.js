@@ -77,11 +77,12 @@ var FEEDS = {
     { name: 'TechCrunch AI',     url: 'https://techcrunch.com/category/artificial-intelligence/feed/',        lang: 'en', w: 1.22 }
   ],
   SPACE: [
-    { name: 'NASA',          url: 'https://www.nasa.gov/news-release/feed/',           lang: 'en', w: 1.45 },
-    { name: 'Space.com',     url: 'https://www.space.com/feeds/all',                   lang: 'en', w: 1.35 },
-    { name: 'ESA',           url: 'https://www.esa.int/rssfeed/TopNews',               lang: 'en', w: 1.30 },
-    { name: 'N+1',           url: 'https://nplus1.ru/rss',                             lang: 'ru', w: 1.25 },
-    { name: 'Naked Science', url: 'https://naked-science.ru/feed',                     lang: 'ru', w: 1.20 }
+    { name: 'NASA',          url: 'https://www.nasa.gov/news-release/feed/',                        lang: 'en', w: 1.45 },
+    { name: 'Space.com',     url: 'https://www.space.com/feeds/all',                                lang: 'en', w: 1.35 },
+    { name: 'ESA',           url: 'https://www.esa.int/rssfeed/TopNews',                            lang: 'en', w: 1.30 },
+    { name: 'NS Космос',     url: 'https://naked-science.ru/article/cosmonautics/feed',             lang: 'ru', w: 1.32 },
+    { name: 'NS Астрономия', url: 'https://naked-science.ru/article/astronomy/feed',                lang: 'ru', w: 1.28 },
+    { name: 'Habr Космос',   url: 'https://habr.com/ru/rss/hubs/astronomy/articles/?fl=ru',         lang: 'ru', w: 1.22 }
   ]
 };
 
@@ -110,6 +111,9 @@ var SOURCE_TONES = {
   'NASA': 'space',
   'Space.com': 'space',
   'ESA': 'space',
+  'NS Космос': 'space',
+  'NS Астрономия': 'space',
+  'Habr Космос': 'space',
   'N+1': 'sci',
   'Naked Science': 'sci',
   'Phys.org': 'sci',
