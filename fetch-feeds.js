@@ -87,11 +87,12 @@ const FEEDS = {
     { id: 'tc_ai',       name: 'TechCrunch AI',     urls: ['https://techcrunch.com/category/artificial-intelligence/feed/'],        lang: 'en', w: 1.22, vpnHint: false }
   ],
   SPACE: [
-    { id: 'nasa',       name: 'NASA',          urls: ['https://www.nasa.gov/news-release/feed/', 'https://www.nasa.gov/feed/'], lang: 'en', w: 1.45, vpnHint: false },
-    { id: 'spacecom',   name: 'Space.com',     urls: ['https://www.space.com/feeds/all'],                                       lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'esa',        name: 'ESA',           urls: ['https://www.esa.int/rssfeed/TopNews'],                                   lang: 'en', w: 1.30, vpnHint: false },
-    { id: 'nplus1',     name: 'N+1',           urls: ['https://nplus1.ru/rss', 'https://nplus1.ru/rss/feed/main'],                lang: 'ru', w: 1.25 },
-    { id: 'naked_sci',  name: 'Naked Science', urls: ['https://naked-science.ru/feed'],                                           lang: 'ru', w: 1.20 }
+    { id: 'nasa',       name: 'NASA',                      urls: ['https://www.nasa.gov/news-release/feed/', 'https://www.nasa.gov/feed/'], lang: 'en', w: 1.45, vpnHint: false },
+    { id: 'spacecom',   name: 'Space.com',                 urls: ['https://www.space.com/feeds/all'],                                       lang: 'en', w: 1.35, vpnHint: false },
+    { id: 'esa',        name: 'ESA',                       urls: ['https://www.esa.int/rssfeed/TopNews'],                                   lang: 'en', w: 1.30, vpnHint: false },
+    { id: 'ns_space',   name: 'NS Космос',                 urls: ['https://naked-science.ru/article/cosmonautics/feed'],                    lang: 'ru', w: 1.32 },
+    { id: 'ns_astro',   name: 'NS Астрономия',             urls: ['https://naked-science.ru/article/astronomy/feed'],                       lang: 'ru', w: 1.28 },
+    { id: 'habr_space', name: 'Habr Космос',               urls: ['https://habr.com/ru/rss/hubs/astronomy/articles/?fl=ru'],                lang: 'ru', w: 1.22 }
   ]
 };
 
