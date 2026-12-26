@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>News AI v4.4 Core Security, Date, Ranking & AC-1..AC-6 Tests</title>
+</head>
+<body>
+  <iframe id="appFrame" src="../index.html" style="width:375px;height:812px;border:none;"></iframe>
+  <script>
+    (function () {
+      var frame = document.getElementById('appFrame');
+      frame.addEventListener('load', function () {
+        setTimeout(function () {
+          var win = frame.contentWindow;
+          var doc = win.document;
+          var pass = 0, fail = 0, lines = [];
+          function assertEq(name, actual, expected) {
+            if (actual === expected) { pass++; }
+            else { fail++; lines.push('FAIL: ' + name + ' expected=' + JSON.stringify(expected) + ' got=' + JSON.stringify(actual)); }
+          }
+          function assert(name, cond, detail) {
+            if (cond) { pass++; }
+            else { fail++; lines.push('FAIL: ' + name + (detail ? ' (' + detail + ')' : '')); }
+          }
+
+          // 1. XSS 5-char HTML & attribute escaping
+          assertEq('escHtml escapes quotes & tags', win.escHtml('<a href="x" title=\'y\'>&</a>'), '&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
+          assertEq('escHtml handles null', win.escHtml(null), '');
+
+          // 2. URL scheme whitelist & no relative/hash bypass
+          assertEq('safeUrl allows https', win.safeUrl('https://rbc.ru/news/1'), 'https://rbc.ru/news/1');
+          assertEq('safeUrl blocks javascript:', win.safeUrl('javascript:alert(1)'), '#');
+          assertEq('safeUrl blocks uppercase JAVASCRIPT:', win.safeUrl('  JAVASCRIPT:alert(1)'), '#');
+          assertEq('safeUrl blocks data:', win.safeUrl('data:text/html,test'), '#');
+          assertEq('safeUrl rejects # sentinel without resolving to origin', win.safeUrl('#'), '#');
+          assertEq('safeUrl rejects relative path', win.safeUrl('/other-repo'), '#');
+          assertEq('safeUrl rejects protocol-relative url', win.safeUrl('//evil.example'), '#');
+
+          // 3. DOM clobbering safeIdAttr
+          assert('safeIdAttr strips special chars', /^[a-zA-Z0-9_-]+$/.test(win.safeIdAttr('toast"><img onerror=1>')));
+
+          // 4. stripHtml strips script tags & entities
+          var stripped = win.stripHtml('<p>Привет<scr' + 'ipt>alert(1)</scr' + 'ipt> мир</p>', 100);
+          assert('stripHtml removes script body', stripped.indexOf('alert') === -1 && stripped.indexOf('Привет') !== -1, stripped);
+
+          // 5. RFC-2822 & ISO-8601 date parsing
+          var rfcTs = win.safeParseDate('Sat, 07 Nov 2026 11:30:00 +0300');
+          var isoTs = win.safeParseDate('2026-11-07T08:30:00Z');
+          assertEq('RFC-2822 equals ISO-8601 UTC timestamp', rfcTs, isoTs);
+
+          // 6. makeId determinism & safeJSON corruption recovery
+          assertEq('makeId deterministic', win.makeId('https://example.com/a'), win.makeId('https://example.com/a'));
+          assert('makeId starts with n', /^n[a-z0-9]+$/.test(win.makeId('https://example.com/a')));
+          assertEq('safeJSON recovers from broken json', win.safeJSON('{broken', 'fallback'), 'fallback');
+
+          // 7. hotScore cluster resonance monotonic boost
+          var now = Date.now() - 600000;
+          var singleScore = win.hotScore({ title: 'Тест', desc: 'Описание', date: now, w: 1.0, clusterCount: 1 });
+          var cluster2Score = win.hotScore({ title: 'Тест', desc: 'Описание', date: now, w: 1.0, clusterCount: 2 });
+          var cluster3Score = win.hotScore({ title: 'Тест', desc: 'Описание', date: now, w: 1.0, clusterCount: 3 });
+          assert('hotScore boosts cluster 2 > single', cluster2Score > singleScore * 1.5, cluster2Score + ' vs ' + singleScore);
+          assert('hotScore boosts cluster 3 > cluster 2 (>2x single)', cluster3Score > cluster2Score && cluster3Score > singleScore * 2.0, cluster3Score + ' vs ' + cluster2Score);
+
+          // 8. AC-1: Read tracking LRU max 400 cap & corruption resilience
+          win.localStorage.setItem('news_read', '{broken-json');
+          assertEq('loadReadIds recovers from corrupted JSON', win.loadReadIds().length, 0);
+          win.clearReadHistory();
+          for (var i = 0; i < 405; i++) {
+            win.markAsRead('nid' + i, true);
+          }
+          assertEq('markAsRead caps LRU at 400', win.state.readIds.length, 400);
+          assert('markAsRead keeps newest ID', win.isRead('nid404'));
+          assert('markAsRead evicts oldest ID', !win.isRead('nid0'));
+          win.clearReadHistory();
+          assertEq('clearReadHistory empties readIds', win.state.readIds.length, 0);
+
+          // Setup fixture feed for AC-1..AC-6 DOM checks
+          var fixtureItems = [
+            {
+              id: 't1',
+              title: 'ЦБ РФ сохранил ключевую ставку на заседании',
+              desc: 'Банк России объявил решение по ключевой ставке.',
+              link: 'https://rbc.ru/news/1',
+              src: 'РБК',
+              lang: 'ru',
+              w: 1.45,
+              date: now,
+              clusterCount: 2,
+              alsoSources: ['Коммерсантъ'],
+              clusterItems: [
+                { src: 'РБК', date: now - 300000, title: 'ЦБ РФ сохранил ставку', link: 'https://rbc.ru/news/1' },
+                { src: 'Коммерсантъ', date: now, title: 'Аналитики оценили решение ЦБ', link: 'https://kommersant.ru/news/2' },
+                { src: 'XSS', date: now + 1000, title: 'Плохая ссылка', link: 'javascript:alert(1)' }
+              ]
+            },
+            {
+              id: 't2',
+              title: 'Новый процессор вышел на рынок',
+              desc: 'Подробности архитектуры нового чипа.',
+              link: 'https://habr.com/ru/news/2',
+              src: 'Habr',
+              lang: 'ru',
+              w: 1.2,
+              date: now - 120000
+            }
+          ];
+          win.state.items = fixtureItems.slice();
+          win.state.bookmarks = [fixtureItems[0]];
+          win.state.mutedSources = [];
+          win.state.hideRead = false;
+          win.state.sort = 'hot';
+          win.state.query = '';
+          win.renderFeed();
+
+          // 9. AC-1 & AC-2: Opening reader marks read, hideRead hides in feed but keeps visible in Bookmarks
+          win.openReaderModal('t1');
+          assert('AC-1 openReaderModal marks item as read', win.isRead('t1'));
+          assert('AC-7 clusterItems timeline renders real links & sanitizes javascript:', (function () {
+            var tl = win.buildStoryTimeline(fixtureItems[0]);
+            return tl.length === 3 && tl[0].link === 'https://rbc.ru/news/1' && tl[2].link === '#';
+          })());
+          win.closeAllModals();
+
+          win.toggleHideRead();
+          assert('AC-2 hideRead hides read article in live feed', doc.querySelectorAll('.news-card').length === 1 && !doc.getElementById('card-t1'));
+          win.setSortMode('bookmarks');
+          assert('AC-2 read article remains visible in Bookmarks', doc.querySelectorAll('.news-card').length === 1 && Boolean(doc.getElementById('card-t1')));
+          win.setSortMode('hot');
+          win.toggleHideRead();
+
+          // 10. AC-3: Source muting & reset
+          win.toggleMuteSource('Habr');
+          assert('AC-3 muting Habr hides its cards', doc.querySelectorAll('.news-card').length === 1 && !doc.getElementById('card-t2'));
+          win.resetMutedSources();
+          assertEq('AC-3 resetMutedSources restores cards', doc.querySelectorAll('.news-card').length, 2);
+
+          // 11. AC-4: Offline & stale snapshot banner
+          win.state.isOffline = true;
+          win.state.snapshotTs = Date.now() - 60000;
+          win.updateNetStatusBanner();
+          var netBanner = doc.getElementById('net-status-banner');
+          assert('AC-4 offline shows net-status-banner', netBanner && !netBanner.classList.contains('is-hidden'));
+          win.state.isOffline = false;
+          win.state.snapshotTs = Date.now() - 4 * 3600 * 1000;
+          win.updateNetStatusBanner();
+          assert('AC-4 stale >3h snapshot shows net-status-banner', netBanner && !netBanner.classList.contains('is-hidden'));
+          win.state.snapshotTs = Date.now();
+          win.updateNetStatusBanner();
+          assert('AC-4 fresh online hides net-status-banner', netBanner && netBanner.classList.contains('is-hidden'));
+
+          // 12. AC-5: Monotonic loadSeq increments on rapid tab switching (non-blocking)
+          var seqBefore = win.state.loadSeq;
+          win.state.loading = true;
+          win.loadFeed('TECH', true);
+          win.loadFeed('SCIENCE', true);
+          assert('AC-5 loadFeed increments loadSeq without blocking on state.loading', win.state.loadSeq === seqBefore + 2 && win.state.cat === 'SCIENCE');
+
+          // 13. AC-6: Desktop keyboard navigation j/k/o/b (and ignored inside search input)
+          win.state.items = fixtureItems.slice();
+          win.state.sort = 'hot';
+          win.renderFeed();
+          doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+          assertEq('AC-6 j focuses first card', win.state.focusedCardIdx, 0);
+          doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+          assertEq('AC-6 second j focuses second card', win.state.focusedCardIdx, 1);
+          doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+          assertEq('AC-6 k moves focus back to first card', win.state.focusedCardIdx, 0);
+          var searchEl = doc.getElementById('search-input');
+          searchEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+          assertEq('AC-6 j inside input does not hijack card focus', win.state.focusedCardIdx, 0);
+
+          // 14. AC-8: Zero inline style= attributes in index.html & corrupted storage schema guards
+          assertEq('AC-8 zero inline style= in index.html DOM (excluding dynamic html --font-scale)', doc.querySelectorAll('body [style]').length, 0);
+
+          win.localStorage.setItem('news_bm', '[null, {"bad":1}, {"id":"ok1","title":"Valid"}]');
+          assertEq('loadBookmarks filters poisoned entries', win.loadBookmarks().length, 1);
+          win.localStorage.setItem('news_bm', '{}');
+          assertEq('loadBookmarks rejects non-array object', win.loadBookmarks().length, 0);
+          win.localStorage.setItem('news_tr', 'null');
+          assertEq('loadTransCache recovers from JSON null', typeof win.loadTransCache(), 'object');
+          win.applyWeatherObject({ city: '<b>Test</b>', temp: '<img src=x>', feelsLike: '5', wind: '-3', code: '2' });
+          assertEq('applyWeatherObject coerces malformed temp to 0', win.state.weather.temp, 0);
+          assertEq('applyWeatherObject clamps negative wind to 0', win.state.weather.wind, 0);
+          win.setTheme('constructor');
+          assertEq('setTheme rejects prototype property names', win.state.theme, 'dark');
+
+          var pre = document.createElement('pre');
+          pre.id = 'result';
+          pre.textContent = 'TOTAL=' + (pass + fail) + ' PASS=' + pass + ' FAIL=' + fail + (lines.length ? '\n' + lines.join('\n') : '');
+          document.body.appendChild(pre);
+        }, 700);
+      });
+    })();
+  </script>
+</body>
+</html>
