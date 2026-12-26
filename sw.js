@@ -1,12 +1,16 @@
 'use strict';
 
-const APP_VERSION = '4.4.0';
+const APP_VERSION = '4.5.0';
 const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.4',
-  './app.js?v=4.4',
+  './styles.css?v=4.5',
+  './js/core.js?v=4.5',
+  './js/storage.js?v=4.5',
+  './js/ranking.js?v=4.5',
+  './js/ui.js?v=4.5',
+  './js/app.js?v=4.5',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
@@ -101,8 +105,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Canonicalize ./data/latest.json?t=... so CacheStorage holds only the newest validated JSON snapshot
-  if (url.origin === self.location.origin && url.pathname.endsWith('/data/latest.json')) {
+  // Canonicalize ./data/*.json?t=... (meta.json, <CAT>.json, latest.json) so CacheStorage holds only the newest validated snapshots
+  if (url.origin === self.location.origin && /\/data\/[A-Za-z0-9_-]+\.json$/.test(url.pathname)) {
     const canonicalReq = new Request(url.origin + url.pathname);
     event.respondWith(
       fetchWithTimeout(event.request, 4500)
@@ -113,7 +117,7 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => matchOwnCache(canonicalReq).then((r) =>
-          r || new Response(JSON.stringify({ error: 'offline', data: {} }), {
+          r || new Response(JSON.stringify({ error: 'offline', items: [], data: {} }), {
             status: 503,
             headers: { 'Content-Type': 'application/json' }
           })
