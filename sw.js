@@ -1,16 +1,16 @@
 'use strict';
 
-const APP_VERSION = '4.5.0';
+const APP_VERSION = '4.5.1';
 const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.5',
-  './js/core.js?v=4.5',
-  './js/storage.js?v=4.5',
-  './js/ranking.js?v=4.5',
-  './js/ui.js?v=4.5',
-  './js/app.js?v=4.5',
+  './styles.css?v=4.5.1',
+  './js/core.js?v=4.5.1',
+  './js/storage.js?v=4.5.1',
+  './js/ranking.js?v=4.5.1',
+  './js/ui.js?v=4.5.1',
+  './js/app.js?v=4.5.1',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
