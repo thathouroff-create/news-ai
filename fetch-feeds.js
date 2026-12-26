@@ -2,7 +2,7 @@
  * NEWS AI v4.4 — Unified Serverless Data Pipeline (fetch-feeds.js)
  * Features:
  *  - Accurate RFC-2822 & ISO-8601 date parser (fixes 100% broken RU dates)
- *  - Multi-URL publisher fallbacks (RBC, N+1, Nature) + last-known-good retention
+ *  - Multi-URL publisher fallbacks (RBC, N+1, Quanta Magazine) + last-known-good retention
  *  - Per-category weight (w) preservation + URL canonicalization (strips utm_*)
  *  - Full HTML entity decoder + extended fullText extraction for Instant Reader Mode
  *  - Semantic Story Clustering (RU/EN stopwords + Overlap/Jaccard + real clusterItems)
@@ -63,7 +63,7 @@ const FEEDS = {
     { id: 'nplus1',     name: 'N+1',           urls: ['https://nplus1.ru/rss', 'https://nplus1.ru/rss/feed/main'],                                    lang: 'ru', w: 1.40 },
     { id: 'naked_sci',  name: 'Naked Science', urls: ['https://naked-science.ru/feed'],                                                               lang: 'ru', w: 1.20 },
     { id: 'physorg',    name: 'Phys.org',      urls: ['https://phys.org/rss-feed/'],                                                                  lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'nature',     name: 'Nature',        urls: ['https://www.nature.com/nature.rss', 'https://www.nature.com/ncomms.rss', 'https://www.nature.com/srep.rss'], lang: 'en', w: 1.30, vpnHint: false },
+    { id: 'quanta',     name: 'Quanta Magazine', urls: ['https://www.quantamagazine.org/feed/'],                                                      lang: 'en', w: 1.30, vpnHint: false },
     { id: 'sciencedaily', name: 'ScienceDaily',urls: ['https://www.sciencedaily.com/rss/top/science.xml'],                                           lang: 'en', w: 1.25, vpnHint: false }
   ],
   GAMES: [
@@ -679,4 +679,9 @@ async function main() {
   console.log(`Successfully wrote v4.4 snapshot (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${outFile}`);
 }
 
-main();
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('[FATAL] fetch-feeds failed:', err);
+    process.exit(1);
+  });
