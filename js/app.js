@@ -333,6 +333,7 @@ function loadFeed(cat, force) {
   showSkeletons();
   var qSuffix = '?t=' + (force ? Date.now() : Math.floor(Date.now() / 300000));
 
+  // Fetch tiny meta.json once (if no currency yet) + lean per-category JSON in parallel
   var metaPromise = (!state.currency || force) ? fetchSnapshotMeta(qSuffix) : Promise.resolve(null);
   var catPromise = fetch('./data/' + cat + '.json' + qSuffix)
     .then(function(r) {
@@ -345,10 +346,11 @@ function loadFeed(cat, force) {
       var d = res[0];
       if (!d || !Array.isArray(d.items) || !d.items.length) throw new Error('Empty split category');
       var snapTs = (typeof d.ts === 'number') ? d.ts : (state.snapshotTs || Date.now());
-      safeStorageSet(key, JSON.stringify({ items: d.items, ts: Date.now(), snapshotTs: snapTs }));
+      safeStorageSet(key, JSON.stringify({ v: FEED_CACHE_SCHEMA, items: d.items, ts: Date.now(), snapshotTs: snapTs }));
       applyLoadedItems(cat, d.items, snapTs, reqSeq, rb);
     })
     .catch(function() {
+      // Seamless fallback to legacy combined data/latest.json
       fetch('./data/latest.json' + qSuffix)
         .then(function(r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -361,7 +363,7 @@ function loadFeed(cat, force) {
           if (d && d.data) {
             for (var k in d.data) {
               if (Object.prototype.hasOwnProperty.call(d.data, k) && Array.isArray(d.data[k])) {
-                safeStorageSet('fc_' + k, JSON.stringify({ items: d.data[k], ts: Date.now(), snapshotTs: snapTs }));
+                safeStorageSet('fc_' + k, JSON.stringify({ v: FEED_CACHE_SCHEMA, items: d.data[k], ts: Date.now(), snapshotTs: snapTs }));
               }
             }
           }
