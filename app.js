@@ -1,7 +1,7 @@
 /**
- * NEWS AI v4.0 — Adaptive Cross-Platform Engine (PC + Tablet + Phone)
- * Security: 5-char escHtml + safeUrl protocol whitelist + zero inline onclick/onerror (CSP script-src 'self')
- * Architecture: Unified latest.json v4.0 snapshot (pre-translated EN, 7d CBR rates, weather, Instant Reader)
+ * NEWS AI v4.4 — Adaptive Cross-Platform Engine (PC + Tablet + Phone)
+ * Security: 5-char escHtml + safeUrl protocol whitelist + zero inline style/onclick/onerror (CSP strict)
+ * Architecture: Unified latest.json v4.4 snapshot (batched EN->RU, clusterItems timeline, read/mute filters, loadSeq)
  */
 
 /* ═══ IMMEDIATE THEME & FONT BOOTSTRAP (Zero FOUC, CSP-Safe) ═══ */
@@ -9,7 +9,7 @@ var THEME_COLORS = { dark: '#09090b', light: '#f4f4f5', indigo: '#080b18' };
 (function bootstrapTheme() {
   try {
     var savedTheme = localStorage.getItem('news_theme') || 'dark';
-    if (!THEME_COLORS[savedTheme]) savedTheme = 'dark';
+    if (!Object.prototype.hasOwnProperty.call(THEME_COLORS, savedTheme)) savedTheme = 'dark';
     document.documentElement.setAttribute('data-theme', savedTheme);
     var metaTc = document.getElementById('meta-theme-color');
     if (metaTc) metaTc.setAttribute('content', THEME_COLORS[savedTheme]);
@@ -71,6 +71,16 @@ function safeJSON(str, fallback) {
   catch (e) { return fallback; }
 }
 
+function safeStorageGet(key) {
+  try { return localStorage.getItem(key); }
+  catch (e) { return null; }
+}
+
+function safeSessionGet(key) {
+  try { return sessionStorage.getItem(key); }
+  catch (e) { return null; }
+}
+
 function safeStorageSet(key, valStr) {
   try {
     localStorage.setItem(key, valStr);
@@ -84,16 +94,98 @@ function safeStorageSet(key, valStr) {
   }
 }
 
-var parsedFs = parseFloat(localStorage.getItem('news_fs') || '1');
+function isValidNewsItem(it) {
+  return Boolean(it && typeof it === 'object' && typeof it.id === 'string' && it.id.length > 0 && typeof it.title === 'string');
+}
+
+function loadBookmarks() {
+  var raw = safeJSON(safeStorageGet('news_bm'), []);
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < raw.length && out.length < 200; i++) {
+    var it = raw[i];
+    if (isValidNewsItem(it) && !seen[it.id]) {
+      seen[it.id] = true;
+      out.push(it);
+    }
+  }
+  return out;
+}
+
+function loadTransCache() {
+  var raw = safeJSON(safeStorageGet('news_tr'), {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  var out = Object.create(null);
+  var keys = Object.keys(raw);
+  var start = keys.length > 300 ? keys.length - 300 : 0;
+  for (var i = start; i < keys.length; i++) {
+    var k = keys[i];
+    if (typeof raw[k] === 'string' && raw[k].length > 0 && raw[k].length <= 2000) {
+      out[k] = raw[k];
+    }
+  }
+  return out;
+}
+
+function loadReadIds() {
+  var raw = safeJSON(safeStorageGet('news_read'), []);
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < raw.length && out.length < 400; i++) {
+    var v = raw[i];
+    if (typeof v === 'string' && v.length > 0 && v.length <= 24 && !seen[v]) {
+      seen[v] = true;
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function loadMutedSources() {
+  var raw = safeJSON(safeStorageGet('news_muted'), []);
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < raw.length && out.length < 40; i++) {
+    var v = raw[i];
+    if (typeof v === 'string' && v.length > 0 && v.length <= 60 && !seen[v]) {
+      seen[v] = true;
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function loadFeedCache(key) {
+  var cached = safeJSON(safeStorageGet(key), null);
+  if (!cached || typeof cached !== 'object' || !Array.isArray(cached.items)) return null;
+  var validItems = cached.items.filter(isValidNewsItem);
+  if (!validItems.length) return null;
+  return {
+    items: validItems,
+    ts: typeof cached.ts === 'number' ? cached.ts : 0,
+    snapshotTs: typeof cached.snapshotTs === 'number' ? cached.snapshotTs : 0
+  };
+}
+
+var parsedFs = parseFloat(safeStorageGet('news_fs') || '1');
+var savedThemeInit = safeStorageGet('news_theme') || 'dark';
+if (!Object.prototype.hasOwnProperty.call(THEME_COLORS, savedThemeInit)) savedThemeInit = 'dark';
 var state = {
   cat: 'ALL',
   sort: 'hot',
   query: '',
   items: [],
-  bookmarks: safeJSON(localStorage.getItem('news_bm'), []),
-  transCache: safeJSON(localStorage.getItem('news_tr'), {}),
+  visibleItems: [],
+  bookmarks: loadBookmarks(),
+  readIds: loadReadIds(),
+  hideRead: safeStorageGet('news_hide_read') === '1',
+  mutedSources: loadMutedSources(),
+  transCache: loadTransCache(),
   tabScrolls: {}, // Map<category, number>: remembers scroll position per tab. If tab not visited yet, defaults to 0 (start from top!)
-  theme: localStorage.getItem('news_theme') || 'dark',
+  theme: savedThemeInit,
   fontScale: (!isNaN(parsedFs) && parsedFs >= 0.85 && parsedFs <= 1.35) ? parsedFs : 1,
   deferredPrompt: null,
   currency: null,
@@ -103,7 +195,13 @@ var state = {
   weather: null,
   readerItemId: null,
   readerLang: 'ru', // default Reader modal view language ('ru' or 'en')
-  loading: false
+  loading: false,
+  loadSeq: 0,
+  snapshotTs: 0,
+  isOffline: (typeof navigator !== 'undefined' && navigator.onLine === false),
+  focusedCardIdx: -1,
+  waitingWorker: null,
+  lastFocusedEl: null
 };
 
 /* ═══ SECURITY & STRING UTILITIES ═══ */
@@ -120,7 +218,7 @@ function escHtml(s) {
 function safeUrl(raw) {
   if (!raw) return '#';
   try {
-    var u = new URL(String(raw).trim(), window.location.origin);
+    var u = new URL(String(raw).trim());
     if (u.protocol === 'https:' || u.protocol === 'http:') return u.href;
     return '#';
   } catch (e) {
@@ -210,8 +308,8 @@ function saveTransCache(key, val) {
   if (!key || !val) return;
   state.transCache[key] = val;
   var keys = Object.keys(state.transCache);
-  if (keys.length > 500) {
-    for (var i = 0; i < keys.length - 400; i++) delete state.transCache[keys[i]];
+  if (keys.length > 300) {
+    for (var i = 0; i < keys.length - 240; i++) delete state.transCache[keys[i]];
   }
   safeStorageSet('news_tr', JSON.stringify(state.transCache));
 }
@@ -244,7 +342,7 @@ function translateChunk(text) {
         .then(function(d) {
           if (d && d.responseData && d.responseData.translatedText) {
             var tr = d.responseData.translatedText;
-            if (hasRussianText(tr)) {
+            if (hasRussianText(tr) && !/MYMEMORY WARNING/i.test(tr)) {
               saveTransCache(text, tr);
               return tr;
             }
@@ -376,7 +474,202 @@ function hotScore(it) {
   return (weight * clusterMul * topicMul * mediaMul / decay) * 100;
 }
 
-/* ═══ FEED LOADING ═══ */
+/* ═══ READ TRACKING, SOURCE MUTING & NETWORK STATUS BANNER ═══ */
+var MAX_READ_IDS = 400;
+var STALE_SNAPSHOT_MS = 3 * 3600 * 1000;
+
+function isRead(id) {
+  return Boolean(id && state.readIds.indexOf(id) >= 0);
+}
+
+function updateReadControlsUI() {
+  var hint = document.getElementById('read-count-hint');
+  if (hint) hint.textContent = 'Прочитано: ' + state.readIds.length;
+  var toggle = document.getElementById('btn-toggle-hide-read');
+  if (toggle) toggle.setAttribute('aria-checked', state.hideRead ? 'true' : 'false');
+}
+
+function markAsRead(id, skipRender, deferRender) {
+  if (!id || typeof id !== 'string' || id.length > 24) return;
+  var idx = state.readIds.indexOf(id);
+  if (idx >= 0) state.readIds.splice(idx, 1);
+  state.readIds.unshift(id);
+  if (state.readIds.length > MAX_READ_IDS) {
+    state.readIds.length = MAX_READ_IDS;
+  }
+  safeStorageSet('news_read', JSON.stringify(state.readIds));
+  updateReadControlsUI();
+
+  if (skipRender) return;
+  if (state.hideRead && state.sort !== 'bookmarks') {
+    if (deferRender) {
+      setTimeout(renderFeed, 60);
+    } else {
+      renderFeed();
+    }
+  } else {
+    var card = document.getElementById(safeIdAttr(id));
+    if (card && !card.classList.contains('is-read')) {
+      card.classList.add('is-read');
+      var srcBox = card.querySelector('.card-source');
+      if (srcBox && !srcBox.querySelector('.badge-read')) {
+        var b = document.createElement('span');
+        b.className = 'badge badge-read';
+        b.textContent = '✓ Прочитано';
+        srcBox.appendChild(b);
+      }
+    }
+  }
+}
+
+function toggleHideRead() {
+  vibe(12);
+  state.hideRead = !state.hideRead;
+  safeStorageSet('news_hide_read', state.hideRead ? '1' : '0');
+  updateReadControlsUI();
+  renderFeed();
+  showToast(state.hideRead ? 'Прочитанные новости скрыты' : 'Показаны все новости');
+}
+
+function clearReadHistory() {
+  vibe(14);
+  state.readIds = [];
+  safeStorageSet('news_read', '[]');
+  updateReadControlsUI();
+  renderFeed();
+  showToast('История прочитанного очищена');
+}
+
+function isMutedSource(src) {
+  return Boolean(src && state.mutedSources.indexOf(src) >= 0);
+}
+
+function getAllKnownSources() {
+  var list = [];
+  var seen = Object.create(null);
+  for (var cat in FEEDS) {
+    if (!Object.prototype.hasOwnProperty.call(FEEDS, cat)) continue;
+    var arr = FEEDS[cat];
+    for (var i = 0; i < arr.length; i++) {
+      var name = arr[i].name;
+      if (name && !seen[name]) { seen[name] = true; list.push(name); }
+    }
+  }
+  for (var j = 0; j < state.items.length; j++) {
+    var s = state.items[j].src;
+    if (s && !seen[s]) { seen[s] = true; list.push(s); }
+  }
+  return list;
+}
+
+function renderSourceChips() {
+  var box = document.getElementById('source-chips');
+  if (!box) return;
+  var sources = getAllKnownSources();
+  var html = '';
+  for (var i = 0; i < sources.length; i++) {
+    var name = sources[i];
+    var muted = isMutedSource(name);
+    html += '<button type="button" class="source-chip' + (muted ? ' muted' : '') + '" data-src="' + escHtml(name) + '" aria-pressed="' + (muted ? 'true' : 'false') + '">' +
+      (muted ? '✕ ' : '✓ ') + escHtml(name) +
+    '</button>';
+  }
+  box.innerHTML = html;
+  var resetBtn = document.getElementById('btn-reset-sources');
+  if (resetBtn) resetBtn.classList.toggle('is-hidden', state.mutedSources.length === 0);
+}
+
+function toggleMuteSource(src) {
+  if (!src || typeof src !== 'string') return;
+  vibe(10);
+  var idx = state.mutedSources.indexOf(src);
+  if (idx >= 0) {
+    state.mutedSources.splice(idx, 1);
+  } else if (state.mutedSources.length < 40) {
+    state.mutedSources.push(src);
+  }
+  safeStorageSet('news_muted', JSON.stringify(state.mutedSources));
+  renderSourceChips();
+  renderFeed();
+}
+
+function resetMutedSources() {
+  vibe(12);
+  state.mutedSources = [];
+  safeStorageSet('news_muted', '[]');
+  renderSourceChips();
+  renderFeed();
+  showToast('Все источники показаны');
+}
+
+function resetFeedFilters() {
+  vibe(12);
+  if (state.hideRead) {
+    state.hideRead = false;
+    safeStorageSet('news_hide_read', '0');
+    updateReadControlsUI();
+  }
+  if (state.mutedSources.length > 0) {
+    state.mutedSources = [];
+    safeStorageSet('news_muted', '[]');
+    renderSourceChips();
+  }
+  renderFeed();
+  showToast('Фильтры ленты сброшены');
+}
+
+function formatShortTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    return '';
+  }
+}
+
+function updateNetStatusBanner() {
+  var banner = document.getElementById('net-status-banner');
+  var txt = document.getElementById('net-status-text');
+  if (!banner || !txt) return;
+
+  var offline = state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  var stale = state.snapshotTs > 0 && (Date.now() - state.snapshotTs > STALE_SNAPSHOT_MS);
+
+  if (offline) {
+    var timeStr = state.snapshotTs ? ' · снапшот от ' + formatShortTime(state.snapshotTs) : ' · сохранённый кэш';
+    txt.textContent = '📡 Офлайн-режим' + timeStr;
+    banner.classList.remove('is-hidden');
+  } else if (stale) {
+    var rel = relTime(state.snapshotTs);
+    if (rel === 'вчера') {
+      txt.textContent = '⏱ Кэш обновлён вчера';
+    } else if (/\d+\s*(?:мин|ч|дн)$/.test(rel)) {
+      txt.textContent = '⏱ Кэш обновлён ' + rel + ' назад';
+    } else {
+      txt.textContent = '⏱ Кэш от ' + rel;
+    }
+    banner.classList.remove('is-hidden');
+  } else {
+    banner.classList.add('is-hidden');
+  }
+}
+
+function showSwUpdateBanner(worker) {
+  if (!worker) return;
+  state.waitingWorker = worker;
+  var banner = document.getElementById('sw-update-banner');
+  if (banner) banner.classList.remove('is-hidden');
+}
+
+function applySwUpdate() {
+  if (state.waitingWorker) {
+    state.waitingWorker.postMessage('SKIP_WAITING');
+  } else {
+    window.location.reload();
+  }
+}
+
+/* ═══ FEED LOADING (Monotonic loadSeq Race Guard) ═══ */
 function loadFeed(cat, force) {
   var prevCat = state.cat;
   cat = cat || state.cat || 'ALL';
@@ -394,13 +687,16 @@ function loadFeed(cat, force) {
   }
 
   state.cat = cat;
+  state.focusedCardIdx = -1;
 
   var tabs = document.querySelectorAll('.tab');
   for (var i = 0; i < tabs.length; i++) {
-    tabs[i].classList.toggle('active', tabs[i].getAttribute('data-cat') === cat);
+    var isActiveTab = (tabs[i].getAttribute('data-cat') === cat);
+    tabs[i].classList.toggle('active', isActiveTab);
+    tabs[i].setAttribute('aria-pressed', isActiveTab ? 'true' : 'false');
   }
 
-  if (state.loading) return;
+  var reqSeq = ++state.loadSeq;
   state.loading = true;
 
   var rb = document.getElementById('btn-refresh');
@@ -408,11 +704,14 @@ function loadFeed(cat, force) {
 
   var key = 'fc_' + cat;
   if (!force) {
-    var cached = safeJSON(localStorage.getItem(key), null);
-    if (cached && Date.now() - cached.ts < 480000 && cached.items && cached.items.length > 0) {
+    var cached = loadFeedCache(key);
+    if (cached && Date.now() - cached.ts < 480000) {
       state.items = cached.items;
+      if (cached.snapshotTs) state.snapshotTs = cached.snapshotTs;
       state.loading = false;
       if (rb) rb.classList.remove('spinning');
+      updateNetStatusBanner();
+      renderSourceChips();
       renderFeed();
       autoTranslateItems(state.items);
       return;
@@ -421,41 +720,59 @@ function loadFeed(cat, force) {
 
   showSkeletons();
 
-  fetch('./data/latest.json?t=' + Math.floor(Date.now() / 300000))
+  fetch('./data/latest.json?t=' + (force ? Date.now() : Math.floor(Date.now() / 300000)))
     .then(function(r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     })
     .then(function(d) {
-      // Hydrate bundled rates & weather from v4.0 snapshot immediately (0ms modal open!)
+      // Hydrate bundled rates & weather from snapshot immediately (0ms modal open!)
       if (d.rates) applySnapshotRates(d.rates);
       if (d.weather && !state.weather) applyWeatherObject(d.weather);
 
-      if (d && d.data && d.data[cat] && d.data[cat].length > 0) {
+      var snapTs = (d && typeof d.ts === 'number') ? d.ts : Date.now();
+      if (d && d.data) {
         for (var k in d.data) {
           if (Object.prototype.hasOwnProperty.call(d.data, k) && Array.isArray(d.data[k])) {
-            safeStorageSet('fc_' + k, JSON.stringify({ items: d.data[k], ts: Date.now() }));
+            safeStorageSet('fc_' + k, JSON.stringify({ items: d.data[k], ts: Date.now(), snapshotTs: snapTs }));
           }
         }
-        state.items = d.data[cat];
-        renderFeed();
-        autoTranslateItems(state.items);
+      }
+
+      // Monotonic race guard: discard stale response if user already switched category
+      if (reqSeq !== state.loadSeq) return;
+
+      if (d && d.data && Array.isArray(d.data[cat]) && d.data[cat].length > 0) {
+        state.snapshotTs = snapTs;
+        state.isOffline = false;
+        state.items = d.data[cat].filter(isValidNewsItem);
         state.loading = false;
         if (rb) rb.classList.remove('spinning');
+        updateNetStatusBanner();
+        renderSourceChips();
+        renderFeed();
+        autoTranslateItems(state.items);
         return;
       }
       throw new Error('Empty snapshot category');
     })
     .catch(function() {
-      var stale = safeJSON(localStorage.getItem(key), null);
-      if (stale && stale.items && stale.items.length > 0) {
+      if (reqSeq !== state.loadSeq) return;
+      var stale = loadFeedCache(key);
+      if (stale) {
         state.items = stale.items;
+        state.snapshotTs = stale.snapshotTs || stale.ts || 0;
+        state.isOffline = true;
+        updateNetStatusBanner();
+        renderSourceChips();
         renderFeed();
         showToast('Офлайн-режим: показан сохранённый кэш');
       } else {
+        state.isOffline = true;
+        updateNetStatusBanner();
         var feed = document.getElementById('news-feed');
         if (feed) {
-          feed.innerHTML = '<div class="empty"><div class="empty-icon">📡</div><div class="empty-title">Не удалось загрузить ленту</div><p style="font-size:.82rem;margin:8px 0">Проверьте подключение к сети</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
+          feed.innerHTML = '<div class="empty"><div class="empty-icon">📡</div><div class="empty-title">Не удалось загрузить ленту</div><p class="empty-sub">Проверьте подключение к сети</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
         }
         updateCount('Офлайн');
       }
@@ -596,10 +913,27 @@ function extractThreeFacts(it) {
 }
 
 /**
- * Хроника развития сюжета (Story Timeline)
+ * Хроника развития сюжета (Story Timeline) — приоритет реальным clusterItems из v4.4
  */
 function buildStoryTimeline(it) {
   var items = [];
+  if (Array.isArray(it.clusterItems) && it.clusterItems.length > 0) {
+    var sortedCluster = it.clusterItems.slice().sort(function(a, b) {
+      return (a.date || 0) - (b.date || 0);
+    });
+    for (var c = 0; c < Math.min(4, sortedCluster.length); c++) {
+      var ci = sortedCluster[c];
+      items.push({
+        src: ci.src || it.src,
+        time: relTime(ci.date || it.date),
+        title: ci.title || it.titleRu || it.title,
+        link: safeUrl(ci.link),
+        isCurrent: (ci.link && ci.link === it.link) || (ci.src === it.src)
+      });
+    }
+    return items;
+  }
+
   var hasCluster = (it.clusterCount && it.clusterCount > 1) || (it.alsoSources && it.alsoSources.length > 0);
   if (!hasCluster) return items;
 
@@ -631,6 +965,7 @@ function buildStoryTimeline(it) {
         src: itemS.src,
         time: relTime(itemS.date),
         title: itemS.titleRu || itemS.title,
+        link: safeUrl(itemS.link),
         isCurrent: itemS.id === it.id
       });
     }
@@ -638,14 +973,16 @@ function buildStoryTimeline(it) {
     items.push({
       src: it.src,
       time: relTime(it.date),
-      title: 'Первое сообщение и подтверждение фактов',
+      title: it.titleRu || it.title,
+      link: safeUrl(it.link),
       isCurrent: true
     });
     for (var a = 0; a < Math.min(2, it.alsoSources.length); a++) {
       items.push({
         src: it.alsoSources[a],
-        time: 'Позже',
-        title: 'Официальные комментарии и развитие ситуации',
+        time: 'Подтверждение',
+        title: 'Публикация по теме в ' + it.alsoSources[a],
+        link: '#',
         isCurrent: false
       });
     }
@@ -653,13 +990,25 @@ function buildStoryTimeline(it) {
   return items;
 }
 
-/* ═══ RENDER (Isolated Bookmarks vs Feed, Safe Attributes, Bento Grid) ═══ */
+/* ═══ RENDER (Isolated Bookmarks vs Feed, Read/Source Filters, Bento Grid) ═══ */
 function renderFeed() {
   var feed = document.getElementById('news-feed');
   if (!feed) return;
 
   var isBookmarksMode = (state.sort === 'bookmarks');
+  if (state.loading && !isBookmarksMode && !state.items.length) return;
   var sourceArray = isBookmarksMode ? state.bookmarks.slice() : state.items.slice();
+  var preFilterCount = sourceArray.length;
+
+  // Apply muted sources & hideRead ONLY on live feeds (never hide user's saved Bookmarks)
+  if (!isBookmarksMode) {
+    if (state.mutedSources.length > 0) {
+      sourceArray = sourceArray.filter(function(it) { return !isMutedSource(it.src); });
+    }
+    if (state.hideRead) {
+      sourceArray = sourceArray.filter(function(it) { return !isRead(it.id); });
+    }
+  }
 
   if (state.query.trim()) {
     var q = state.query.toLowerCase();
@@ -671,11 +1020,19 @@ function renderFeed() {
   }
 
   if (!sourceArray.length) {
+    state.visibleItems = [];
+    state.focusedCardIdx = -1;
     if (isBookmarksMode && !state.query.trim()) {
-      feed.innerHTML = '<div class="empty"><div class="empty-icon">⭐</div><div class="empty-title">Закладок пока нет</div><p style="font-size:.82rem">Сохраняйте важные статьи кнопкой «☆ В закладки»</p></div>';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">⭐</div><div class="empty-title">Закладок пока нет</div><p class="empty-sub">Сохраняйте важные статьи кнопкой «☆ В закладки»</p></div>';
       updateCount('0 закладок');
+    } else if (!isBookmarksMode && !state.query.trim() && preFilterCount > 0 && (state.hideRead || state.mutedSources.length > 0)) {
+      var filterReason = (state.hideRead && state.mutedSources.length === 0)
+        ? 'Все новости в рубрике уже прочитаны'
+        : 'Все новости скрыты активными фильтрами';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">✓</div><div class="empty-title">' + filterReason + '</div><p class="empty-sub">Вы можете сбросить фильтры и вернуть полную ленту</p><div class="empty-actions"><button type="button" class="btn-primary" data-action="reset-filters">Показать все</button></div></div>';
+      updateCount('0 из ' + preFilterCount);
     } else {
-      feed.innerHTML = '<div class="empty"><div class="empty-icon">🔍</div><div class="empty-title">Ничего не найдено</div><p style="font-size:.82rem">Попробуйте изменить поисковый запрос</p></div>';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">🔍</div><div class="empty-title">Ничего не найдено</div><p class="empty-sub">Попробуйте изменить поисковый запрос</p></div>';
       updateCount('0');
     }
     return;
@@ -703,6 +1060,9 @@ function renderFeed() {
     sourceArray.sort(function(a, b) { return b.date - a.date; });
   }
 
+  state.visibleItems = sourceArray;
+  if (state.focusedCardIdx >= sourceArray.length) state.focusedCardIdx = -1;
+
   if (isBookmarksMode) {
     updateCount(sourceArray.length + ' ' + noun(sourceArray.length, 'закладка', 'закладки', 'закладок'));
   } else {
@@ -713,6 +1073,7 @@ function renderFeed() {
   for (var i = 0; i < sourceArray.length; i++) {
     var it = sourceArray[i];
     var bm = isBookmarked(it.id);
+    var read = isRead(it.id);
     var top = (state.sort === 'hot' && i === 0 && !state.query.trim());
     var isForeign = (it.lang === 'en' || !hasRussianText(it.title));
     var translated = isForeign && hasRussianText(it.titleRu);
@@ -727,26 +1088,28 @@ function renderFeed() {
     var hrefUrl = escHtml(safeUrl(it.link));
     var imgUrl = it.img ? escHtml(safeUrl(it.img)) : '';
     var hasCluster = it.clusterCount && it.clusterCount > 1;
-    var alsoText = (it.alsoSources && it.alsoSources.length) ? 'Сюжет: также в ' + escHtml(it.alsoSources.join(', ')) : '';
+    var alsoText = (Array.isArray(it.alsoSources) && it.alsoSources.length) ? 'Сюжет: также в ' + escHtml(it.alsoSources.join(', ')) : '';
+    var cardCls = 'news-card' + (top ? ' top-card' : '') + (read ? ' is-read' : '') + (i === state.focusedCardIdx ? ' kb-focus' : '');
 
-    html += '<article class="news-card' + (top ? ' top-card' : '') + '" id="' + safeIdAttr(it.id) + '">' +
+    html += '<article class="' + cardCls + '" id="' + safeIdAttr(it.id) + '" data-card-id="' + escHtml(it.id) + '">' +
       '<div>' +
         '<div class="card-meta">' +
           '<div class="card-source">' +
             '<span class="badge badge-source">' + escHtml(it.src) + '</span>' +
             (hasCluster ? '<span class="badge badge-cluster">🔥 Сюжет · ' + Number(it.clusterCount) + ' ист.</span>' : '') +
             (isForeign ? '<span class="badge badge-translated">RU Перевод</span>' : '') +
+            (read ? '<span class="badge badge-read">✓ Прочитано</span>' : '') +
             cleanBadge +
           '</div>' +
           '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>' +
         '</div>' +
         '<div class="card-body">' +
           '<div class="card-text">' +
-            '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-title">' + escHtml(displayTitle) + '</a>' +
+            '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-title" data-read-id="' + escHtml(it.id) + '">' + escHtml(displayTitle) + '</a>' +
             (displayDesc ? '<p class="card-desc">' + escHtml(displayDesc) + '</p>' : '') +
             (alsoText ? '<div class="card-also">' + alsoText + '</div>' : '') +
           '</div>' +
-          (imgUrl && imgUrl !== '#' ? '<img src="' + imgUrl + '" alt="" class="card-img" loading="lazy">' : '') +
+          (imgUrl && imgUrl !== '#' ? '<img src="' + imgUrl + '" alt="" class="card-img" loading="lazy" referrerpolicy="no-referrer">' : '') +
         '</div>' +
       '</div>' +
       '<div class="card-actions">' +
@@ -755,7 +1118,7 @@ function renderFeed() {
           '<button type="button" class="act' + (bm ? ' active' : '') + '" data-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
           '<button type="button" class="act" data-action="share" data-id="' + escHtml(it.id) + '" aria-label="Поделиться ссылкой">🔗</button>' +
         '</div>' +
-        '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-link">Источник ↗</a>' +
+        '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-link" data-read-id="' + escHtml(it.id) + '">Источник ↗</a>' +
       '</div>' +
     '</article>';
   }
@@ -764,12 +1127,13 @@ function renderFeed() {
   // Restore scroll position for visited tabs, or start strictly from top (0px) for unread tabs
   if (typeof window !== 'undefined') {
     requestAnimationFrame(function() {
-      var savedY = state.tabScrolls[state.cat];
+      var scrollKey = isBookmarksMode ? 'sort_bookmarks' : state.cat;
+      var savedY = state.tabScrolls[scrollKey];
       if (typeof savedY === 'number') {
         window.scrollTo({ top: savedY, behavior: 'instant' });
       } else {
         window.scrollTo({ top: 0, behavior: 'instant' });
-        state.tabScrolls[state.cat] = 0;
+        state.tabScrolls[scrollKey] = 0;
       }
     });
   }
@@ -780,7 +1144,7 @@ function showSkeletons() {
   if (!feed) return;
   var s = '';
   for (var i = 0; i < 6; i++) {
-    s += '<div class="skel"><div class="skel-line" style="width:32%"></div><div class="skel-line" style="width:88%"></div><div class="skel-line" style="width:65%"></div><div class="skel-line" style="width:100%;height:10px"></div></div>';
+    s += '<div class="skel"><div class="skel-line skel-w-32"></div><div class="skel-line skel-w-88"></div><div class="skel-line skel-w-65"></div><div class="skel-line skel-w-100"></div></div>';
   }
   feed.innerHTML = s;
 }
@@ -876,6 +1240,7 @@ function openReaderModal(id) {
   var it = findItem(id);
   if (!it) return;
   vibe(12);
+  markAsRead(id);
   state.readerItemId = id;
   state.readerLang = 'ru'; // Instant Reader defaults to Russian translation
   renderReaderModal(it);
@@ -974,31 +1339,35 @@ function renderReaderModal(it) {
       var tlHtml = '<div class="timeline-box">' +
         '<div class="timeline-head">' +
           '<span class="timeline-badge">⏱ Хроника сюжета</span>' +
-          '<span class="timeline-count">' + timeline.length + ' этапа развития</span>' +
+          '<span class="timeline-count">' + timeline.length + ' ' + noun(timeline.length, 'этап', 'этапа', 'этапов') + ' развития</span>' +
         '</div>' +
         '<div class="timeline-items">';
       for (var t = 0; t < timeline.length; t++) {
+        var tlLink = timeline[t].link && timeline[t].link !== '#' ? escHtml(timeline[t].link) : '';
+        var tlTitleHtml = tlLink
+          ? '<a href="' + tlLink + '" target="_blank" rel="noopener noreferrer" class="timeline-link">' + escHtml(timeline[t].title) + ' ↗</a>'
+          : escHtml(timeline[t].title);
         tlHtml += '<div class="timeline-item">' +
           '<div class="timeline-marker' + (timeline[t].isCurrent ? ' active' : '') + '"></div>' +
           '<div class="timeline-body">' +
             '<div class="timeline-meta">' +
               '<span class="timeline-src">' + escHtml(timeline[t].src) + '</span> · <span class="timeline-time">' + escHtml(timeline[t].time) + '</span>' +
             '</div>' +
-            '<div class="timeline-title">' + escHtml(timeline[t].title) + '</div>' +
+            '<div class="timeline-title">' + tlTitleHtml + '</div>' +
           '</div>' +
         '</div>';
       }
       tlHtml += '</div></div>';
       tlEl.innerHTML = tlHtml;
-      tlEl.style.display = 'block';
+      tlEl.classList.remove('is-hidden');
     } else {
       tlEl.innerHTML = '';
-      tlEl.style.display = 'none';
+      tlEl.classList.add('is-hidden');
     }
   }
 
   bodyEl.textContent = bodyTxt;
-  if (vpnEl) vpnEl.style.display = it.vpnHint ? 'block' : 'none';
+  if (vpnEl) vpnEl.classList.toggle('is-hidden', !it.vpnHint);
 
   if (actEl) {
     var hrefUrl = escHtml(safeUrl(it.link));
@@ -1093,7 +1462,19 @@ function openRatesModal() {
         if (d.Valute.EUR) eur.unshift(+(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2));
         if (d.Valute.CNY) cny.unshift(+(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2));
         if (!d.PreviousURL) { fetchNext(7); return; }
-        u = d.PreviousURL.indexOf('http') === 0 ? d.PreviousURL : 'https:' + d.PreviousURL;
+        var prevCandidate = String(d.PreviousURL);
+        if (prevCandidate.indexOf('//') === 0) prevCandidate = 'https:' + prevCandidate;
+        try {
+          var parsedPrev = new URL(prevCandidate);
+          if (parsedPrev.protocol !== 'https:' || parsedPrev.hostname !== 'www.cbr-xml-daily.ru') {
+            fetchNext(7);
+            return;
+          }
+          u = parsedPrev.href;
+        } catch (errUrl) {
+          fetchNext(7);
+          return;
+        }
         fetchNext(i + 1);
       }).catch(function() {
         state.ratesLoading = false;
@@ -1120,11 +1501,11 @@ function renderRatesModal() {
       if (!r.data) continue;
       var diff = r.data.value - r.data.prev;
       var activeCls = (state.selectedCur === r.key) ? 'rate-row active' : 'rate-row';
-      var diffCol = diff > 0 ? 'var(--c-danger)' : (diff < 0 ? 'var(--c-success)' : 'var(--c-text3)');
+      var diffCls = diff > 0 ? 'rate-diff-up' : (diff < 0 ? 'rate-diff-down' : 'rate-diff-flat');
       h += '<tr class="' + activeCls + '" data-cur="' + r.key + '" tabindex="0" role="button" aria-label="Показать график ' + r.label + '">' +
         '<td><span class="cur-sym">' + r.sym + '</span>' + r.label + '</td>' +
         '<td><b>' + r.data.value.toFixed(2) + ' ₽</b></td>' +
-        '<td style="color:' + diffCol + ';font-weight:700">' + (diff > 0 ? '+' : '') + diff.toFixed(2) + '</td>' +
+        '<td class="rate-diff ' + diffCls + '">' + (diff > 0 ? '+' : '') + diff.toFixed(2) + '</td>' +
       '</tr>';
     }
     body.innerHTML = h;
@@ -1266,13 +1647,24 @@ function weatherIconAndDesc(code) {
   return { ic: '⛈', text: 'Гроза / осадки' };
 }
 
+function safeFiniteNumber(val, fallback) {
+  var n = Number(val);
+  return (typeof n === 'number' && isFinite(n)) ? Math.round(n) : fallback;
+}
+
 function applyWeatherObject(wObj) {
-  if (!wObj) return;
-  state.weather = wObj;
-  var info = weatherIconAndDesc(wObj.code);
+  if (!wObj || typeof wObj !== 'object') return;
+  var clean = {
+    city: typeof wObj.city === 'string' && wObj.city.trim() ? wObj.city.trim().slice(0, 60) : 'Москва',
+    temp: safeFiniteNumber(wObj.temp, 0),
+    feelsLike: safeFiniteNumber(wObj.feelsLike, safeFiniteNumber(wObj.temp, 0)),
+    wind: Math.max(0, safeFiniteNumber(wObj.wind, 0)),
+    code: Math.max(0, safeFiniteNumber(wObj.code, 0))
+  };
+  state.weather = clean;
+  var info = weatherIconAndDesc(clean.code);
   var pill = document.getElementById('weather-pill');
-  var t = Number(wObj.temp || 0);
-  if (pill) pill.textContent = info.ic + ' ' + (t > 0 ? '+' : '') + t + '°';
+  if (pill) pill.textContent = info.ic + ' ' + (clean.temp > 0 ? '+' : '') + clean.temp + '°';
 }
 
 function loadWeather(useGeo) {
@@ -1320,19 +1712,22 @@ function openWeatherModal() {
 function renderWeatherModal() {
   var box = document.getElementById('weather-modal-body');
   if (!box) return;
-  var w = state.weather || { city: 'Москва', temp: 4, feelsLike: 1, wind: 11, code: 2 };
-  var info = weatherIconAndDesc(w.code);
-  var sign = w.temp > 0 ? '+' : '';
-  var fSign = w.feelsLike > 0 ? '+' : '';
+  var rawW = state.weather || { city: 'Москва', temp: 4, feelsLike: 1, wind: 11, code: 2 };
+  var temp = safeFiniteNumber(rawW.temp, 0);
+  var feelsLike = safeFiniteNumber(rawW.feelsLike, temp);
+  var wind = Math.max(0, safeFiniteNumber(rawW.wind, 0));
+  var info = weatherIconAndDesc(safeFiniteNumber(rawW.code, 0));
+  var sign = temp > 0 ? '+' : '';
+  var fSign = feelsLike > 0 ? '+' : '';
   box.innerHTML =
-    '<div class="weather-stat"><div class="weather-stat-val">' + info.ic + ' ' + sign + w.temp + '°C</div><div class="weather-stat-lbl">' + escHtml(w.city) + ' · ' + info.text + '</div></div>' +
-    '<div class="weather-stat"><div class="weather-stat-val">' + fSign + w.feelsLike + '°C</div><div class="weather-stat-lbl">Ощущается как</div></div>' +
-    '<div class="weather-stat" style="grid-column:1 / -1"><div class="weather-stat-val">💨 ' + w.wind + ' км/ч</div><div class="weather-stat-lbl">Скорость ветра</div></div>';
+    '<div class="weather-stat"><div class="weather-stat-val">' + info.ic + ' ' + sign + temp + '°C</div><div class="weather-stat-lbl">' + escHtml(rawW.city || 'Москва') + ' · ' + info.text + '</div></div>' +
+    '<div class="weather-stat"><div class="weather-stat-val">' + fSign + feelsLike + '°C</div><div class="weather-stat-lbl">Ощущается как</div></div>' +
+    '<div class="weather-stat weather-stat-wide"><div class="weather-stat-val">💨 ' + wind + ' км/ч</div><div class="weather-stat-lbl">Скорость ветра</div></div>';
 }
 
 /* ═══ THEME, FONT SCALE & MODALS ═══ */
 function setTheme(t) {
-  if (!THEME_COLORS[t]) t = 'dark';
+  if (!Object.prototype.hasOwnProperty.call(THEME_COLORS, t)) t = 'dark';
   vibe(10);
   state.theme = t;
   document.documentElement.setAttribute('data-theme', t);
@@ -1361,17 +1756,33 @@ function adjustFontScale(delta) {
 
 function openModal(id) {
   var el = document.getElementById(id);
-  if (el) el.classList.add('open');
+  if (!el) return;
+  if (!hasOpenModal() && document.activeElement && document.activeElement !== document.body) {
+    state.lastFocusedEl = document.activeElement;
+  }
+  el.classList.add('open');
+  var closeBtn = el.querySelector('.modal-x');
+  if (closeBtn && closeBtn.focus) closeBtn.focus();
+}
+
+function restoreModalFocus() {
+  var prev = state.lastFocusedEl;
+  state.lastFocusedEl = null;
+  if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+    prev.focus();
+  }
 }
 
 function closeModal(id) {
   var el = document.getElementById(id);
   if (el) el.classList.remove('open');
+  if (!hasOpenModal()) restoreModalFocus();
 }
 
 function closeAllModals() {
   var openEls = document.querySelectorAll('.modal-overlay.open');
   for (var i = 0; i < openEls.length; i++) openEls[i].classList.remove('open');
+  restoreModalFocus();
 }
 
 /* ═══ SEGMENTED CONTROL & SHORTCUT HASH ROUTING ═══ */
@@ -1383,7 +1794,6 @@ function setSortMode(sortKey) {
   }
   state.sort = sortKey;
   var ctrl = document.getElementById('seg-control');
-  var ind = document.getElementById('seg-indicator');
   if (ctrl) {
     var segs = ctrl.querySelectorAll('.seg');
     var idx = sortKey === 'hot' ? 0 : (sortKey === 'latest' ? 1 : 2);
@@ -1392,7 +1802,7 @@ function setSortMode(sortKey) {
       segs[i].classList.toggle('active', active);
       segs[i].setAttribute('aria-selected', active ? 'true' : 'false');
     }
-    if (ind) ind.style.transform = 'translateX(' + (idx * 100) + '%)';
+    ctrl.setAttribute('data-active-idx', String(idx));
   }
   renderFeed();
   if (typeof window !== 'undefined') {
@@ -1465,8 +1875,8 @@ window.addEventListener('beforeinstallprompt', function(e) {
   state.deferredPrompt = e;
   var b = document.getElementById('pwa-install-banner');
   // Show floating banner only on mobile screens (< 768px) when not dismissed
-  if (b && window.innerWidth < 768 && !sessionStorage.getItem('pwa_d') && !isStandaloneMode()) {
-    b.style.display = 'flex';
+  if (b && window.innerWidth < 768 && !safeSessionGet('pwa_d') && !isStandaloneMode()) {
+    b.classList.add('is-visible');
   }
 });
 
@@ -1481,7 +1891,7 @@ function triggerPwaInstall() {
     state.deferredPrompt.userChoice.then(function() {
       state.deferredPrompt = null;
       var b = document.getElementById('pwa-install-banner');
-      if (b) b.style.display = 'none';
+      if (b) b.classList.remove('is-visible');
     });
   } else {
     var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -1491,11 +1901,34 @@ function triggerPwaInstall() {
 
 function dismissPwaBanner() {
   var b = document.getElementById('pwa-install-banner');
-  if (b) b.style.display = 'none';
+  if (b) b.classList.remove('is-visible');
   try { sessionStorage.setItem('pwa_d', '1'); } catch (e) {}
 }
 
-/* ═══ SERVICE WORKER REGISTRATION & AUTO-UPDATE ═══ */
+/* ═══ KEYBOARD CARD NAVIGATION (j/k/Enter/o/b) ═══ */
+function setFocusedCard(nextIdx) {
+  if (!state.visibleItems || !state.visibleItems.length) return;
+  if (nextIdx < 0) nextIdx = 0;
+  if (nextIdx >= state.visibleItems.length) nextIdx = state.visibleItems.length - 1;
+  state.focusedCardIdx = nextIdx;
+
+  var prev = document.querySelectorAll('.news-card.kb-focus');
+  for (var i = 0; i < prev.length; i++) prev[i].classList.remove('kb-focus');
+
+  var it = state.visibleItems[nextIdx];
+  if (!it) return;
+  var card = document.getElementById(safeIdAttr(it.id));
+  if (card) {
+    card.classList.add('kb-focus');
+    if (card.scrollIntoView) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function hasOpenModal() {
+  return Boolean(document.querySelector('.modal-overlay.open'));
+}
+
+/* ═══ SERVICE WORKER REGISTRATION & UPDATE BANNER ═══ */
 if ('serviceWorker' in navigator) {
   var refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', function() {
@@ -1506,6 +1939,18 @@ if ('serviceWorker' in navigator) {
   });
   window.addEventListener('load', function() {
     navigator.serviceWorker.register('./sw.js').then(function(reg) {
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        showSwUpdateBanner(reg.waiting);
+      }
+      reg.addEventListener('updatefound', function() {
+        var newWorker = reg.installing;
+        if (!newWorker) return;
+        newWorker.addEventListener('statechange', function() {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            showSwUpdateBanner(newWorker);
+          }
+        });
+      });
       reg.update();
     }).catch(function() {});
   });
@@ -1515,6 +1960,9 @@ if ('serviceWorker' in navigator) {
 document.addEventListener('DOMContentLoaded', function() {
   setTheme(state.theme);
   adjustFontScale(0);
+  updateReadControlsUI();
+  renderSourceChips();
+  updateNetStatusBanner();
 
   if (isStandaloneMode()) {
     var btnSetInst = document.getElementById('btn-settings-install');
@@ -1524,9 +1972,31 @@ document.addEventListener('DOMContentLoaded', function() {
   // Capture-phase error listener hides broken card thumbnails cleanly (CSP-safe)
   document.addEventListener('error', function(e) {
     if (e.target && e.target.tagName === 'IMG' && e.target.classList.contains('card-img')) {
-      e.target.style.display = 'none';
+      e.target.classList.add('is-hidden');
     }
   }, true);
+
+  // Online / Offline listeners (AC-4)
+  window.addEventListener('offline', function() {
+    state.isOffline = true;
+    updateNetStatusBanner();
+  });
+  window.addEventListener('online', function() {
+    state.isOffline = false;
+    updateNetStatusBanner();
+    loadFeed(state.cat, true);
+  });
+
+  // Status & SW Update banner buttons
+  var btnNetRetry = document.getElementById('btn-net-retry');
+  if (btnNetRetry) btnNetRetry.addEventListener('click', function() { loadFeed(state.cat, true); });
+  var btnSwUpdate = document.getElementById('btn-sw-update');
+  if (btnSwUpdate) btnSwUpdate.addEventListener('click', applySwUpdate);
+  var btnSwDismiss = document.getElementById('btn-sw-dismiss');
+  if (btnSwDismiss) btnSwDismiss.addEventListener('click', function() {
+    var b = document.getElementById('sw-update-banner');
+    if (b) b.classList.add('is-hidden');
+  });
 
   // Header controls
   var btnBrand = document.getElementById('btn-brand');
@@ -1542,7 +2012,12 @@ document.addEventListener('DOMContentLoaded', function() {
   if (btnRefresh) btnRefresh.addEventListener('click', function() { loadFeed(state.cat, true); });
 
   var btnSettings = document.getElementById('btn-settings');
-  if (btnSettings) btnSettings.addEventListener('click', function() { vibe(12); openModal('settings-modal'); });
+  if (btnSettings) btnSettings.addEventListener('click', function() {
+    vibe(12);
+    updateReadControlsUI();
+    renderSourceChips();
+    openModal('settings-modal');
+  });
 
   // Category tabs
   var tabsGrid = document.getElementById('tabs-grid');
@@ -1557,7 +2032,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Segmented sort control
+  // Segmented sort control (click + ArrowLeft/ArrowRight keyboard tablist navigation)
   var segCtrl = document.getElementById('seg-control');
   if (segCtrl) {
     segCtrl.addEventListener('click', function(e) {
@@ -1565,6 +2040,16 @@ document.addEventListener('DOMContentLoaded', function() {
       if (!seg) return;
       vibe(10);
       setSortMode(seg.getAttribute('data-sort'));
+    });
+    segCtrl.addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      var segs = Array.prototype.slice.call(segCtrl.querySelectorAll('.seg[data-sort]'));
+      var curIdx = segs.indexOf(document.activeElement);
+      if (curIdx < 0) return;
+      e.preventDefault();
+      var nextIdx = e.key === 'ArrowRight' ? (curIdx + 1) % segs.length : (curIdx - 1 + segs.length) % segs.length;
+      setSortMode(segs[nextIdx].getAttribute('data-sort'));
+      segs[nextIdx].focus();
     });
   }
 
@@ -1575,7 +2060,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (si) {
     si.addEventListener('input', function() {
       state.query = si.value;
-      if (sc) sc.style.display = state.query ? 'grid' : 'none';
+      if (sc) sc.classList.toggle('is-visible', Boolean(state.query));
       clearTimeout(debounce);
       debounce = setTimeout(renderFeed, 160);
     });
@@ -1584,15 +2069,20 @@ document.addEventListener('DOMContentLoaded', function() {
     sc.addEventListener('click', function() {
       if (si) si.value = '';
       state.query = '';
-      sc.style.display = 'none';
+      sc.classList.remove('is-visible');
       renderFeed();
     });
   }
 
-  // News feed card actions delegation
+  // News feed card actions & read-tracking delegation
   var feed = document.getElementById('news-feed');
   if (feed) {
     feed.addEventListener('click', function(e) {
+      var readLink = e.target.closest('[data-read-id]');
+      if (readLink) {
+        markAsRead(readLink.getAttribute('data-read-id'), false, true);
+        return;
+      }
       var btn = e.target.closest('[data-action]');
       if (!btn) return;
       e.preventDefault();
@@ -1605,6 +2095,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (it) share(it.titleRu || it.title, it.link);
       } else if (action === 'lang') toggleLang(id, btn);
       else if (action === 'retry') loadFeed(state.cat, true);
+      else if (action === 'reset-filters') resetFeedFilters();
     });
   }
 
@@ -1664,6 +2155,19 @@ document.addEventListener('DOMContentLoaded', function() {
   if (btnFontDec) btnFontDec.addEventListener('click', function() { adjustFontScale(-0.1); });
   var btnFontInc = document.getElementById('btn-font-inc');
   if (btnFontInc) btnFontInc.addEventListener('click', function() { adjustFontScale(0.1); });
+  var btnToggleHideRead = document.getElementById('btn-toggle-hide-read');
+  if (btnToggleHideRead) btnToggleHideRead.addEventListener('click', toggleHideRead);
+  var btnClearRead = document.getElementById('btn-clear-read');
+  if (btnClearRead) btnClearRead.addEventListener('click', clearReadHistory);
+  var sourceChips = document.getElementById('source-chips');
+  if (sourceChips) {
+    sourceChips.addEventListener('click', function(e) {
+      var chip = e.target.closest('.source-chip[data-src]');
+      if (chip) toggleMuteSource(chip.getAttribute('data-src'));
+    });
+  }
+  var btnResetSources = document.getElementById('btn-reset-sources');
+  if (btnResetSources) btnResetSources.addEventListener('click', resetMutedSources);
   var btnSetInst = document.getElementById('btn-settings-install');
   if (btnSetInst) btnSetInst.addEventListener('click', triggerPwaInstall);
 
@@ -1689,20 +2193,68 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   });
 
-  // Global keyboard shortcuts (Escape, /, R)
+  // Global keyboard shortcuts (Escape, Modal Tab trap, /, R, j, k, o, Enter, b)
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
       closeAllModals();
       return;
     }
+    if (e.key === 'Tab' && hasOpenModal()) {
+      var openModalEl = document.querySelector('.modal-overlay.open .modal');
+      if (openModalEl) {
+        var focusables = openModalEl.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+        if (focusables.length > 0) {
+          var firstEl = focusables[0];
+          var lastEl = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === firstEl) {
+            e.preventDefault();
+            lastEl.focus();
+          } else if (!e.shiftKey && document.activeElement === lastEl) {
+            e.preventDefault();
+            firstEl.focus();
+          }
+        }
+      }
+      return;
+    }
     var tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (e.key === '/' && si) {
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === '/' && si && !hasOpenModal()) {
       e.preventDefault();
       si.focus();
-    } else if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && !e.ctrlKey && !e.metaKey) {
+      return;
+    }
+    if (hasOpenModal()) return;
+
+    var k = e.key;
+    if (k === 'r' || k === 'R' || k === 'к' || k === 'К') {
       e.preventDefault();
       loadFeed(state.cat, true);
+    } else if (k === 'j' || k === 'J' || k === 'о' || k === 'О') {
+      e.preventDefault();
+      setFocusedCard(state.focusedCardIdx < 0 ? 0 : state.focusedCardIdx + 1);
+    } else if (k === 'k' || k === 'K' || k === 'л' || k === 'Л') {
+      e.preventDefault();
+      setFocusedCard(state.focusedCardIdx <= 0 ? 0 : state.focusedCardIdx - 1);
+    } else if (k === 'o' || k === 'O' || k === 'щ' || k === 'Щ') {
+      if (state.focusedCardIdx >= 0 && state.visibleItems[state.focusedCardIdx]) {
+        e.preventDefault();
+        openReaderModal(state.visibleItems[state.focusedCardIdx].id);
+      }
+    } else if (k === 'Enter') {
+      if (state.focusedCardIdx >= 0 && state.visibleItems[state.focusedCardIdx]) {
+        var actTag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toUpperCase() : '';
+        if (actTag === '' || actTag === 'BODY' || actTag === 'HTML') {
+          e.preventDefault();
+          openReaderModal(state.visibleItems[state.focusedCardIdx].id);
+        }
+      }
+    } else if (k === 'b' || k === 'B' || k === 'и' || k === 'И') {
+      if (state.focusedCardIdx >= 0 && state.visibleItems[state.focusedCardIdx]) {
+        e.preventDefault();
+        toggleBm(state.visibleItems[state.focusedCardIdx].id);
+      }
     }
   });
 
