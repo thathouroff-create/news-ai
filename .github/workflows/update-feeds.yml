@@ -38,14 +38,14 @@ jobs:
           mkdir -p data
           curl -fsSL --max-time 15 "https://thathouroff-create.github.io/news-ai/data/latest.json" -o data/latest.json || rm -f data/latest.json
 
-      - name: Fetch Feeds & Build v4.4 Snapshot
+      - name: Fetch Feeds & Build v4.5 Split Snapshots
         run: node fetch-feeds.js
 
       - name: Upload verified snapshot artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: news-ai-snapshot
-          path: data/latest.json
+          path: data/*.json
           retention-days: 1
           if-no-files-found: error
 
@@ -75,33 +75,45 @@ jobs:
           import json, os, sys
           p = 'incoming/latest.json'
           size = os.path.getsize(p)
-          if size < 1000 or size > 2_000_000:
+          if size < 1000 or size > 3_500_000:
               sys.exit(f'Unexpected snapshot size: {size} bytes')
           with open(p, 'r', encoding='utf-8') as f:
               d = json.load(f)
-          assert isinstance(d, dict) and d.get('version') == '4.4', 'Invalid version'
+          assert isinstance(d, dict) and d.get('version') == '4.5', 'Invalid version'
           assert isinstance(d.get('ts'), (int, float)), 'Invalid ts'
           data = d.get('data')
           assert isinstance(data, dict) and len(data.get('ALL', [])) > 0, 'Empty ALL category'
-          print(f'Validated snapshot OK: {size} bytes, ALL={len(data["ALL"])} items')
+          for cat in ('ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'):
+              cp = f'incoming/{cat}.json'
+              assert os.path.exists(cp), f'Missing split file {cp}'
+              with open(cp, 'r', encoding='utf-8') as cf:
+                  cd = json.load(cf)
+              assert cd.get('version') == '4.5' and isinstance(cd.get('items'), list), f'Invalid {cp}'
+          assert os.path.exists('incoming/meta.json'), 'Missing meta.json'
+          with open('incoming/meta.json', 'r', encoding='utf-8') as mf:
+              md = json.load(mf)
+          assert md.get('version') == '4.5' and isinstance(md.get('categories'), list), 'Invalid meta.json'
+          print(f'Validated v4.5 split snapshots OK: latest={size} bytes, ALL={len(data["ALL"])}, AI={len(data.get("AI", []))}, SPACE={len(data.get("SPACE", []))}')
           PY
           mkdir -p data
-          cp incoming/latest.json data/latest.json
+          for f in meta.json latest.json ALL.json WORLD.json TECH.json ECONOMY.json SCIENCE.json GAMES.json AI.json SPACE.json; do
+            cp "incoming/$f" "data/$f"
+          done
           rm -rf incoming
 
-      - name: Commit and push data/latest.json with ephemeral auth & strict retry check
+      - name: Commit and push data/*.json with ephemeral auth & strict retry check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add data/latest.json
+          git add data/*.json
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "Automated v4.4 feed update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          git commit -m "Automated v4.5 feed update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
           AUTH_B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$AUTH_B64"

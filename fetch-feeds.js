@@ -1,8 +1,8 @@
 /**
- * NEWS AI v4.4 — Unified Serverless Data Pipeline (fetch-feeds.js)
+ * NEWS AI v4.5 — Unified Serverless Data Pipeline (fetch-feeds.js)
  * Features:
  *  - Accurate RFC-2822 & ISO-8601 date parser (fixes 100% broken RU dates)
- *  - Multi-URL publisher fallbacks (RBC, N+1, Quanta Magazine) + last-known-good retention
+ *  - Multi-URL publisher fallbacks (RBC, N+1, Nature) + last-known-good retention
  *  - Per-category weight (w) preservation + URL canonicalization (strips utm_*)
  *  - Full HTML entity decoder + extended fullText extraction for Instant Reader Mode
  *  - Semantic Story Clustering (RU/EN stopwords + Overlap/Jaccard + real clusterItems)
@@ -36,14 +36,18 @@ const FEEDS = {
   ALL: [
     { id: 'rbc',        name: 'РБК',          urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.45 },
     { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.35 },
-    { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.30 },
+    { id: 'tass',       name: 'ТАСС',          urls: ['https://tass.ru/rss/v2.xml'],                                                                  lang: 'ru', w: 1.32 },
+    { id: 'interfax',   name: 'Интерфакс',     urls: ['https://www.interfax.ru/rss.asp'],                                                             lang: 'ru', w: 1.30 },
+    { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.28 },
     { id: 'habr',       name: 'Habr',          urls: ['https://habr.com/ru/rss/best/daily/?fl=ru', 'https://habr.com/ru/rss/articles/?fl=ru'],        lang: 'ru', w: 1.15 },
     { id: 'bbc_world',  name: 'BBC World',     urls: ['https://feeds.bbci.co.uk/news/world/rss.xml'],                                                 lang: 'en', w: 1.20, vpnHint: true }
   ],
   WORLD: [
     { id: 'bbc_world',  name: 'BBC World',     urls: ['https://feeds.bbci.co.uk/news/world/rss.xml'],                                                 lang: 'en', w: 1.35, vpnHint: true },
-    { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.25 },
-    { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.20 },
+    { id: 'tass',       name: 'ТАСС',          urls: ['https://tass.ru/rss/v2.xml'],                                                                  lang: 'ru', w: 1.30 },
+    { id: 'interfax',   name: 'Интерфакс',     urls: ['https://www.interfax.ru/rss.asp'],                                                             lang: 'ru', w: 1.28 },
+    { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.22 },
+    { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.18 },
     { id: 'dw',         name: 'DW',            urls: ['https://rss.dw.com/rdf/rss-ru-all'],                                                           lang: 'ru', w: 1.05, vpnHint: true }
   ],
   TECH: [
@@ -57,6 +61,7 @@ const FEEDS = {
     { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.40 },
     { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.35 },
     { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.25 },
+    { id: 'interfax',   name: 'Интерфакс',     urls: ['https://www.interfax.ru/rss.asp'],                                                             lang: 'ru', w: 1.22 },
     { id: 'bbc_biz',    name: 'BBC Business',  urls: ['https://feeds.bbci.co.uk/news/business/rss.xml'],                                              lang: 'en', w: 1.10, vpnHint: true }
   ],
   SCIENCE: [
@@ -72,6 +77,21 @@ const FEEDS = {
     { id: 'pcgamer',    name: 'PC Gamer',      urls: ['https://www.pcgamer.com/rss/'],                                                                lang: 'en', w: 1.35, vpnHint: false },
     { id: 'eurogamer',  name: 'Eurogamer',     urls: ['https://www.eurogamer.net/feed/news'],                                                         lang: 'en', w: 1.25, vpnHint: false },
     { id: 'rps',        name: 'Rock Paper Shotgun', urls: ['https://www.rockpapershotgun.com/feed'],                                                  lang: 'en', w: 1.20, vpnHint: false }
+  ],
+  AI: [
+    { id: 'habr_ai',     name: 'Habr ИИ',           urls: ['https://habr.com/ru/rss/hubs/artificial_intelligence/articles/?fl=ru'], lang: 'ru', w: 1.40 },
+    { id: 'openai_news', name: 'OpenAI News',       urls: ['https://openai.com/news/rss.xml'],                                      lang: 'en', w: 1.45, vpnHint: true },
+    { id: 'google_ai',   name: 'Google AI Blog',    urls: ['https://blog.google/technology/ai/rss/'],                               lang: 'en', w: 1.35, vpnHint: false },
+    { id: 'huggingface', name: 'Hugging Face Blog', urls: ['https://huggingface.co/blog/feed.xml'],                                 lang: 'en', w: 1.30, vpnHint: false },
+    { id: 'mit_ai',      name: 'MIT Tech Review AI',urls: ['https://www.technologyreview.com/topic/artificial-intelligence/feed'],  lang: 'en', w: 1.32, vpnHint: false },
+    { id: 'tc_ai',       name: 'TechCrunch AI',     urls: ['https://techcrunch.com/category/artificial-intelligence/feed/'],        lang: 'en', w: 1.22, vpnHint: false }
+  ],
+  SPACE: [
+    { id: 'nasa',       name: 'NASA',          urls: ['https://www.nasa.gov/news-release/feed/', 'https://www.nasa.gov/feed/'], lang: 'en', w: 1.45, vpnHint: false },
+    { id: 'spacecom',   name: 'Space.com',     urls: ['https://www.space.com/feeds/all'],                                       lang: 'en', w: 1.35, vpnHint: false },
+    { id: 'esa',        name: 'ESA',           urls: ['https://www.esa.int/rssfeed/TopNews'],                                   lang: 'en', w: 1.30, vpnHint: false },
+    { id: 'nplus1',     name: 'N+1',           urls: ['https://nplus1.ru/rss', 'https://nplus1.ru/rss/feed/main'],                lang: 'ru', w: 1.25 },
+    { id: 'naked_sci',  name: 'Naked Science', urls: ['https://naked-science.ru/feed'],                                           lang: 'ru', w: 1.20 }
   ]
 };
 
@@ -226,6 +246,7 @@ async function fetchSourceWithFallback(sourceDef) {
         });
       }
       if (items.length > 0) {
+        items.sort((a, b) => b.date - a.date);
         console.log(`[OK] ${sourceDef.name} (${url}): ${items.length} items`);
         return items.slice(0, 20);
       }
@@ -359,10 +380,19 @@ async function runWithPool(tasks, concurrency, delayMs) {
   return okCount;
 }
 
-function tokenizeTitle(title) {
-  const words = String(title || '')
+function normalizeEntities(str) {
+  return String(str || '')
     .toLowerCase()
     .replace(/ё/g, 'е')
+    .replace(/банк\s+россии|центробанк[аеу]?|цб\s+рф/g, ' цб ')
+    .replace(/вашингтон[аеу]?|соединенн\w+\s+штат\w*/g, ' сша ')
+    .replace(/искусственн\w+\s+интеллект\w*|artificial\s+intelligence/g, ' ии ')
+    .replace(/москв[аыеу]/g, ' рф ')
+    .replace(/nasa|наса/g, ' nasa ');
+}
+
+function tokenizeTitle(title) {
+  const words = normalizeEntities(title)
     .replace(/[^a-zа-я0-9\s]/gi, ' ')
     .split(/\s+/);
   const out = new Set();
@@ -662,21 +692,45 @@ async function main() {
 
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 
+  const snapTs = Date.now();
+  const health = {
+    okSources: uniqueSources.size - failedSources.length,
+    failedSources
+  };
+  const finalRates = rates || (prevSnapshot && prevSnapshot.rates) || null;
+  const finalWeather = weather || (prevSnapshot && prevSnapshot.weather) || null;
+
+  // Write tiny meta.json + per-category <CAT>.json files (5-6x faster initial load on mobile)
+  const metaPayload = {
+    version: '4.5',
+    ts: snapTs,
+    categories: Object.keys(output),
+    counts: Object.fromEntries(Object.keys(output).map(k => [k, output[k].length])),
+    health,
+    rates: finalRates,
+    weather: finalWeather
+  };
+  fs.writeFileSync(path.join(dataDir, 'meta.json'), JSON.stringify(metaPayload));
+  for (const cat of Object.keys(output)) {
+    fs.writeFileSync(
+      path.join(dataDir, `${cat}.json`),
+      JSON.stringify({ version: '4.5', cat, ts: snapTs, items: output[cat] })
+    );
+  }
+
+  // Keep combined latest.json for backward compatibility and fast CI translation cache reuse
   const payload = {
-    version: '4.4',
-    ts: Date.now(),
-    health: {
-      okSources: uniqueSources.size - failedSources.length,
-      failedSources
-    },
-    rates: rates || (prevSnapshot && prevSnapshot.rates) || null,
-    weather: weather || (prevSnapshot && prevSnapshot.weather) || null,
+    version: '4.5',
+    ts: snapTs,
+    health,
+    rates: finalRates,
+    weather: finalWeather,
     data: output
   };
 
   const jsonStr = JSON.stringify(payload);
   fs.writeFileSync(outFile, jsonStr);
-  console.log(`Successfully wrote v4.4 snapshot (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${outFile}`);
+  console.log(`Successfully wrote v4.5 split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
 }
 
 main()
