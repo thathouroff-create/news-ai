@@ -53,7 +53,7 @@ var FEEDS = {
     { name: 'N+1',           url: 'https://nplus1.ru/rss',                             lang: 'ru', w: 1.40 },
     { name: 'Naked Science', url: 'https://naked-science.ru/feed',                     lang: 'ru', w: 1.20 },
     { name: 'Phys.org',      url: 'https://phys.org/rss-feed/',                        lang: 'en', w: 1.35 },
-    { name: 'Nature',        url: 'https://www.nature.com/nature.rss',                 lang: 'en', w: 1.30 },
+    { name: 'Quanta Magazine', url: 'https://www.quantamagazine.org/feed/',          lang: 'en', w: 1.30 },
     { name: 'ScienceDaily',  url: 'https://www.sciencedaily.com/rss/top/science.xml',  lang: 'en', w: 1.25 }
   ],
   GAMES: [
