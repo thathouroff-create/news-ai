@@ -3,7 +3,7 @@
   "name": "Global News AI",
   "short_name": "News AI",
   "description": "Персональный агрегатор новостей с умным рейтингом, мгновенной сводкой, автопереводом и офлайн-режимом",
-  "start_url": "index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
@@ -57,22 +57,22 @@
       "name": "🔥 Главные новости",
       "short_name": "Главное",
       "description": "Самые важные и популярные новости",
-      "url": "index.html#hot",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+      "url": "./#hot",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
     },
     {
       "name": "⏱ Свежая лента",
       "short_name": "Свежее",
       "description": "Хронологическая лента событий",
-      "url": "index.html#latest",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+      "url": "./#latest",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
     },
     {
       "name": "⭐ Закладки",
       "short_name": "Закладки",
       "description": "Сохраненные статьи для чтения",
-      "url": "index.html#bookmarks",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+      "url": "./#bookmarks",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
     }
   ]
 }

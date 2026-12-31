@@ -1,6 +1,6 @@
 /**
- * NEWS AI v4.6 — Application State, Split JSON Loader, Translation & Event Wiring
- * Modules: js/core.js -> js/storage.js -> js/ranking.js -> js/ui.js -> js/app.js
+ * NEWS AI v4.7.0 — Application State, Split JSON Loader, Offline Pack, Briefing & Event Wiring
+ * Modules: js/shared-core.js -> js/core.js -> js/storage.js -> js/ranking.js -> js/ui.js -> js/app.js
  */
 'use strict';
 
@@ -24,11 +24,15 @@ var state = {
   hideRead: safeStorageGet('news_hide_read') === '1',
   mutedSources: loadMutedSources(),
   watchlist: loadWatchlist(),
+  blocklist: loadBlocklist(),
+  tabOrder: loadTabOrder(),
   transCache: loadTransCache(),
   tabScrolls: {},
+  scrollRafId: null,
   theme: savedThemeInit,
   fontScale: (!isNaN(parsedFs) && parsedFs >= 0.85 && parsedFs <= 1.35) ? parsedFs : 1,
   deferredPrompt: null,
+  userInteractions: 0,
   currency: null,
   ratesHistory: null,
   ratesLoading: false,
@@ -39,6 +43,11 @@ var state = {
   readerContextIds: [],
   readerContextIdx: -1,
   pendingReadRerender: false,
+  briefingSlides: [],
+  briefingIdx: 0,
+  offlinePackBusy: false,
+  offlinePackSeq: 0,
+  pendingSwReload: false,
   globalSearchActive: false,
   globalSearchItems: [],
   globalSearchLoading: false,
@@ -54,6 +63,34 @@ var state = {
 var MAX_READ_IDS = 400;
 var STALE_SNAPSHOT_MS = 6 * 3600 * 1000;
 var transSaveTimer = null;
+
+function getCurrentScrollKey() {
+  return state.globalSearchActive ? 'global' : (state.cat + ':' + state.sort);
+}
+
+function saveCurrentTabScroll() {
+  if (typeof window === 'undefined') return;
+  state.tabScrolls[getCurrentScrollKey()] = window.pageYOffset || document.documentElement.scrollTop || 0;
+}
+
+function restoreTabScroll(key) {
+  if (typeof window === 'undefined') return;
+  if (state.scrollRafId) {
+    cancelAnimationFrame(state.scrollRafId);
+    state.scrollRafId = null;
+  }
+  state.scrollRafId = requestAnimationFrame(function() {
+    state.scrollRafId = null;
+    var savedY = state.tabScrolls[key];
+    window.scrollTo({ top: typeof savedY === 'number' ? savedY : 0, behavior: 'instant' });
+  });
+}
+
+function isLocalhostHost() {
+  if (typeof window === 'undefined' || !window.location) return false;
+  var h = window.location.hostname;
+  return h === 'localhost' || h === '127.0.0.1';
+}
 
 /* ═══ MULTI-TIER TRANSLATION ENGINE ═══ */
 function saveTransCache(key, val) {
@@ -156,7 +193,10 @@ function autoTranslateItems(items, reqSeq) {
           var tEl = card.querySelector('.card-title');
           var dEl = card.querySelector('.card-desc');
           var bEl = card.querySelector('.badge-lang, .badge-translated');
-          if (tEl && it.titleRu) tEl.textContent = it.titleRu;
+          if (tEl && it.titleRu) {
+            var cb = detectAndCleanClickbait(it.titleRu, it.descRu || it.desc);
+            tEl.textContent = cb.cleanTitle;
+          }
           if (dEl && it.descRu) dEl.textContent = it.descRu;
           if (bEl) { bEl.className = 'badge badge-translated'; bEl.textContent = 'RU Перевод'; }
         }
@@ -169,7 +209,7 @@ function autoTranslateItems(items, reqSeq) {
   processBatch(0);
 }
 
-/* ═══ READ TRACKING & SOURCE MUTING ═══ */
+/* ═══ READ TRACKING, SOURCE MUTING, WATCHLIST, BLOCKLIST & TAB ORDER ═══ */
 function isRead(id) {
   return Boolean(id && state.readIds.indexOf(id) >= 0);
 }
@@ -264,6 +304,11 @@ function resetFeedFilters() {
     safeStorageSet('news_muted', '[]');
     renderSourceChips();
   }
+  if (state.blocklist.length > 0) {
+    state.blocklist = [];
+    safeStorageSet('news_blocklist', '[]');
+    renderBlocklistChips();
+  }
   renderFeed();
   showToast('Фильтры ленты сброшены');
 }
@@ -304,14 +349,372 @@ function removeWatchlistTerm(term) {
   var lower = String(term || '').trim().toLowerCase();
   if (!lower) return;
   vibe(10);
-  var next = state.watchlist.filter(function(t) { return t.toLowerCase() !== lower; });
-  state.watchlist = next;
+  state.watchlist = state.watchlist.filter(function(t) { return t.toLowerCase() !== lower; });
   safeStorageSet('news_watchlist', JSON.stringify(state.watchlist));
   renderWatchlistChips();
   renderFeed();
 }
 
-/* ═══ SPLIT JSON FEED LOADER (data/meta.json + data/<CAT>.json with latest.json fallback) ═══ */
+function addBlocklistTerm(term) {
+  var cleaned = String(term || '').replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!cleaned) return false;
+  if (state.blocklist.length >= 15) {
+    showToast('Максимум 15 минус-слов');
+    return false;
+  }
+  var lower = cleaned.toLowerCase();
+  for (var i = 0; i < state.blocklist.length; i++) {
+    if (state.blocklist[i].toLowerCase() === lower) {
+      showToast('Минус-слово уже добавлено');
+      return false;
+    }
+  }
+  vibe(10);
+  state.blocklist.push(cleaned);
+  safeStorageSet('news_blocklist', JSON.stringify(state.blocklist));
+  renderBlocklistChips();
+  renderFeed();
+  showToast('Скрыта тема: ' + cleaned);
+  return true;
+}
+
+function removeBlocklistTerm(term) {
+  var lower = String(term || '').trim().toLowerCase();
+  if (!lower) return;
+  vibe(10);
+  state.blocklist = state.blocklist.filter(function(t) { return t.toLowerCase() !== lower; });
+  safeStorageSet('news_blocklist', JSON.stringify(state.blocklist));
+  renderBlocklistChips();
+  renderFeed();
+}
+
+function moveTabOrder(cat, delta) {
+  if (!Array.isArray(state.tabOrder)) return false;
+  var idx = state.tabOrder.indexOf(cat);
+  if (idx < 0) return false;
+  var nextIdx = idx + Number(delta || 0);
+  if (nextIdx < 0 || nextIdx >= state.tabOrder.length) return false;
+  vibe(10);
+  var copy = state.tabOrder.slice();
+  var tmp = copy[idx];
+  copy[idx] = copy[nextIdx];
+  copy[nextIdx] = tmp;
+  state.tabOrder = copy;
+  safeStorageSet('news_tab_order', JSON.stringify(state.tabOrder));
+  applyTabOrder();
+  renderTabOrderSettings();
+  return true;
+}
+
+function resetTabOrder() {
+  vibe(12);
+  state.tabOrder = (typeof CATEGORIES !== 'undefined' && Array.isArray(CATEGORIES))
+    ? CATEGORIES.slice()
+    : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+  safeStorageSet('news_tab_order', JSON.stringify(state.tabOrder));
+  applyTabOrder();
+  renderTabOrderSettings();
+  showToast('Порядок рубрик сброшен');
+}
+
+/* ═══ ONE-TAP OFFLINE PACK DOWNLOAD & DELETE ═══ */
+function getOfflinePackStats() {
+  var cats = Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+  var catsCount = 0;
+  var itemCount = 0;
+  for (var i = 0; i < cats.length; i++) {
+    var cached = loadFeedCache('fc_' + cats[i]);
+    if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+      catsCount++;
+      itemCount += cached.items.length;
+    }
+  }
+  return { catsCount: catsCount, itemCount: itemCount, meta: loadOfflinePackMeta() };
+}
+
+function putJsonInCacheStorage(pathStr, payloadObj) {
+  if (typeof caches === 'undefined' || !caches.open || typeof Request === 'undefined' || typeof Response === 'undefined') {
+    return Promise.resolve();
+  }
+  var cacheName = 'news-ai-v' + FEED_CACHE_SCHEMA;
+  return caches.open(cacheName).then(function(cache) {
+    var req = new Request(pathStr);
+    var res = new Response(JSON.stringify(payloadObj), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' }
+    });
+    return cache.put(req, res);
+  }).catch(function() {});
+}
+
+function downloadOfflinePack() {
+  if (state.offlinePackBusy) return Promise.resolve(false);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    showToast('Нет подключения к сети');
+    return Promise.resolve(false);
+  }
+  vibe(14);
+  state.offlinePackBusy = true;
+  var reqSeq = ++state.offlinePackSeq;
+  var btnDl = document.getElementById('btn-offline-pack-download');
+  function resetOfflineBtn() {
+    state.offlinePackBusy = false;
+    if (btnDl) {
+      btnDl.disabled = false;
+      btnDl.textContent = '📥 Скачать все рубрики';
+    }
+    updateOfflinePackUI();
+  }
+  if (btnDl) {
+    btnDl.disabled = true;
+    btnDl.textContent = '⏳ Загрузка…';
+  }
+  var cats = Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+  var qSuffix = '?t=' + Date.now();
+
+  var metaReq = fetch('./data/meta.json' + qSuffix)
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .catch(function() { return null; });
+
+  var catReqs = cats.map(function(cat) {
+    return fetch('./data/' + cat + '.json' + qSuffix)
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function(d) { return { cat: cat, data: d }; })
+      .catch(function() { return { cat: cat, data: null }; });
+  });
+
+  return Promise.all([metaReq].concat(catReqs)).then(function(results) {
+    if (reqSeq !== state.offlinePackSeq) return { cancelled: true, okCats: 0, totalItems: 0, cacheWrites: [] };
+    var meta = results[0];
+    var catResults = results.slice(1);
+    var totalItems = 0;
+    var okCats = 0;
+    var cacheWrites = [];
+
+    if (meta) {
+      if (meta.rates) applySnapshotRates(meta.rates);
+      if (meta.weather && !state.weather) applyWeatherObject(meta.weather);
+      if (typeof meta.ts === 'number') state.snapshotTs = meta.ts;
+      cacheWrites.push(putJsonInCacheStorage('./data/meta.json', meta));
+    }
+
+    for (var i = 0; i < catResults.length; i++) {
+      var entry = catResults[i];
+      if (entry.data && Array.isArray(entry.data.items) && entry.data.items.length > 0) {
+        var snapTs = (typeof entry.data.ts === 'number') ? entry.data.ts : (state.snapshotTs || Date.now());
+        safeStorageSet('fc_' + entry.cat, JSON.stringify({
+          v: FEED_CACHE_SCHEMA,
+          items: entry.data.items,
+          ts: Date.now(),
+          snapshotTs: snapTs
+        }));
+        cacheWrites.push(putJsonInCacheStorage('./data/' + entry.cat + '.json', entry.data));
+        okCats++;
+        totalItems += entry.data.items.length;
+      }
+    }
+
+    if (okCats === 0 && isLocalhostHost()) {
+      return fetch('./data/sample.json' + qSuffix)
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(sample) {
+          if (reqSeq !== state.offlinePackSeq) return { cancelled: true, okCats: 0, totalItems: 0, cacheWrites: [] };
+          if (sample && sample.data) {
+            var sTs = typeof sample.ts === 'number' ? sample.ts : Date.now();
+            for (var cIdx = 0; cIdx < cats.length; cIdx++) {
+              var sCat = cats[cIdx];
+              var sItems = Array.isArray(sample.data[sCat]) ? sample.data[sCat] : [];
+              if (sItems.length > 0) {
+                safeStorageSet('fc_' + sCat, JSON.stringify({ v: FEED_CACHE_SCHEMA, items: sItems, ts: Date.now(), snapshotTs: sTs }));
+                okCats++;
+                totalItems += sItems.length;
+              }
+            }
+          }
+          return { okCats: okCats, totalItems: totalItems, cacheWrites: cacheWrites };
+        })
+        .catch(function() { return { okCats: okCats, totalItems: totalItems, cacheWrites: cacheWrites }; });
+    }
+    return { okCats: okCats, totalItems: totalItems, cacheWrites: cacheWrites };
+  }).then(function(summary) {
+    if (summary.cancelled || reqSeq !== state.offlinePackSeq) {
+      resetOfflineBtn();
+      return false;
+    }
+    return Promise.all(summary.cacheWrites).then(function() {
+      if (reqSeq !== state.offlinePackSeq) {
+        resetOfflineBtn();
+        return false;
+      }
+      if (summary.okCats > 0) {
+        safeStorageSet('news_offline_pack_meta', JSON.stringify({
+          ts: Date.now(),
+          count: summary.totalItems,
+          cats: summary.okCats
+        }));
+        showToast('Офлайн-пакет скачан: ' + summary.totalItems + ' статей');
+      } else {
+        showToast('Не удалось скачать рубрики');
+      }
+      resetOfflineBtn();
+      return summary.okCats > 0;
+    });
+  }).catch(function() {
+    resetOfflineBtn();
+    if (reqSeq !== state.offlinePackSeq) return false;
+    showToast('Ошибка загрузки офлайн-пакета');
+    return false;
+  });
+}
+
+function clearOfflinePack() {
+  ++state.offlinePackSeq;
+  vibe(14);
+  var cats = Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+  for (var i = 0; i < cats.length; i++) {
+    safeStorageRemove('fc_' + cats[i]);
+  }
+  safeStorageRemove('news_offline_pack_meta');
+
+  var tasks = [];
+  if (typeof caches !== 'undefined' && caches.keys) {
+    tasks.push(
+      caches.keys().then(function(names) {
+        return Promise.all(
+          names.filter(function(n) { return n.indexOf('news-ai-') === 0; }).map(function(n) {
+            return caches.open(n).then(function(cache) {
+              return cache.keys().then(function(reqs) {
+                return Promise.all(
+                  reqs.filter(function(req) {
+                    try { return /\/data\/[^/]+\.json$/i.test(new URL(req.url).pathname); }
+                    catch (e) { return false; }
+                  }).map(function(req) { return cache.delete(req); })
+                );
+              });
+            });
+          })
+        );
+      }).catch(function() {})
+    );
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller) {
+    tasks.push(new Promise(function(resolve) {
+      try {
+        if (typeof MessageChannel !== 'undefined') {
+          var mc = new MessageChannel();
+          var done = false;
+          var timer = setTimeout(function() { if (!done) { done = true; resolve(); } }, 500);
+          mc.port1.onmessage = function() {
+            if (!done) { done = true; clearTimeout(timer); resolve(); }
+          };
+          navigator.serviceWorker.controller.postMessage('CLEAR_OFFLINE_DATA', [mc.port2]);
+        } else {
+          navigator.serviceWorker.controller.postMessage('CLEAR_OFFLINE_DATA');
+          resolve();
+        }
+      } catch (e) {
+        resolve();
+      }
+    }));
+  }
+
+  return Promise.all(tasks).then(function() {
+    if (state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      state.snapshotTs = 0;
+    }
+    updateNetStatusBanner();
+    updateOfflinePackUI();
+    showToast('Офлайн-статьи удалены');
+    return true;
+  });
+}
+
+/* ═══ SMART BRIEFING (8-CATEGORY 60s DIGEST) ═══ */
+function openBriefingModal() {
+  vibe(14);
+  var order = Array.isArray(state.tabOrder) && state.tabOrder.length
+    ? state.tabOrder
+    : (Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE']);
+  var qSuffix = '?t=' + Math.floor(Date.now() / 300000);
+
+  function pickBestForCat(cat, list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    var filtered = list.filter(function(it) {
+      return isValidNewsItem(it) &&
+        !isMutedSource(it.src) &&
+        !(typeof matchesBlocklist === 'function' && matchesBlocklist(it));
+    });
+    if (!filtered.length) return null;
+    var ranked = typeof rankAndDiversify === 'function' ? rankAndDiversify(filtered, cat) : filtered;
+    return ranked[0] || null;
+  }
+
+  Promise.all(order.map(function(cat) {
+    var cached = loadFeedCache('fc_' + cat);
+    if (cached && cached.items && cached.items.length > 0) {
+      return Promise.resolve({ cat: cat, items: cached.items });
+    }
+    if (cat === state.cat && Array.isArray(state.items) && state.items.length > 0) {
+      return Promise.resolve({ cat: cat, items: state.items });
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve({ cat: cat, items: [] });
+    }
+    return fetch('./data/' + cat + '.json' + qSuffix)
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function(d) {
+        var items = (d && Array.isArray(d.items)) ? d.items : [];
+        if (items.length > 0) {
+          var snapTs = (typeof d.ts === 'number') ? d.ts : (state.snapshotTs || Date.now());
+          safeStorageSet('fc_' + cat, JSON.stringify({ v: FEED_CACHE_SCHEMA, items: items, ts: Date.now(), snapshotTs: snapTs }));
+        }
+        return { cat: cat, items: items };
+      })
+      .catch(function() {
+        return { cat: cat, items: [] };
+      });
+  })).then(function(results) {
+    var slides = [];
+    var usedIds = Object.create(null);
+    for (var i = 0; i < results.length; i++) {
+      var res = results[i];
+      var best = pickBestForCat(res.cat, res.items);
+      if (best) {
+        // Avoid identical article across ALL and another category if a runner-up exists
+        if (usedIds[best.id] && res.items.length > 1) {
+          var altList = res.items.filter(function(x) { return !usedIds[x.id]; });
+          var alt = pickBestForCat(res.cat, altList);
+          if (alt) best = alt;
+        }
+        usedIds[best.id] = true;
+        slides.push({ cat: res.cat, item: best });
+      }
+    }
+    state.briefingSlides = slides;
+    state.briefingIdx = 0;
+    renderBriefingModal();
+    openModal('briefing-modal');
+  });
+}
+
+function navigateBriefing(delta) {
+  var slides = Array.isArray(state.briefingSlides) ? state.briefingSlides : [];
+  if (!slides.length) return;
+  var nextIdx = (state.briefingIdx || 0) + delta;
+  if (nextIdx < 0 || nextIdx >= slides.length) return;
+  vibe(10);
+  state.briefingIdx = nextIdx;
+  renderBriefingModal();
+}
+
+/* ═══ SPLIT JSON FEED LOADER (data/meta.json + data/<CAT>.json with latest.json & localhost sample.json fallback) ═══ */
 function syncWidgetsFallback() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   var stale = !state.snapshotTs || (Date.now() - state.snapshotTs > 2 * 3600 * 1000);
@@ -344,22 +747,47 @@ function applyLoadedItems(cat, items, snapTs, reqSeq, rb) {
   updateNetStatusBanner();
   renderSourceChips();
   renderFeed();
-  requestAnimationFrame(function() {
-    var savedY = state.tabScrolls[cat];
-    window.scrollTo({ top: typeof savedY === 'number' ? savedY : 0, behavior: 'instant' });
-  });
+  restoreTabScroll(cat + ':' + state.sort);
   autoTranslateItems(state.items, reqSeq);
 }
 
-function loadFeed(cat, force) {
-  var prevCat = state.cat;
+function handleFeedFailure(cat, key, reqSeq, rb, needMeta) {
+  if (reqSeq !== state.loadSeq) return;
+  var stale = loadFeedCache(key);
+  if (stale) {
+    state.items = stale.items;
+    state.snapshotTs = stale.snapshotTs || stale.ts || 0;
+    state.isOffline = true;
+    updateNetStatusBanner();
+    renderSourceChips();
+    renderFeed();
+    showToast('Офлайн-режим: показан сохранённый кэш');
+  } else {
+    state.isOffline = true;
+    updateNetStatusBanner();
+    var feed = document.getElementById('news-feed');
+    if (feed) {
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">📡</div><div class="empty-title">Не удалось загрузить ленту</div><p class="empty-sub">Проверьте подключение к сети</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
+    }
+    updateCount('Офлайн');
+  }
+  state.loading = false;
+  if (rb) rb.classList.remove('spinning');
+  if (needMeta) syncWidgetsFallback();
+}
+
+function loadFeed(cat, force, skipSaveScroll) {
+  var prevScrollKey = getCurrentScrollKey();
   cat = (cat && Object.prototype.hasOwnProperty.call(FEEDS, cat)) ? cat : (state.cat || 'ALL');
   vibe(10);
 
-  if (prevCat && typeof window !== 'undefined') {
-    state.tabScrolls[prevCat] = window.pageYOffset || document.documentElement.scrollTop || 0;
+  if (!skipSaveScroll && typeof window !== 'undefined') {
+    state.tabScrolls[prevScrollKey] = window.pageYOffset || document.documentElement.scrollTop || 0;
   }
-  if (force) delete state.tabScrolls[cat];
+  if (force) {
+    delete state.tabScrolls[cat + ':hot'];
+    delete state.tabScrolls[cat + ':latest'];
+  }
 
   state.cat = cat;
   state.globalSearchActive = false;
@@ -392,6 +820,7 @@ function loadFeed(cat, force) {
       updateNetStatusBanner();
       renderSourceChips();
       renderFeed();
+      restoreTabScroll(cat + ':' + state.sort);
       showToast('Офлайн-режим: показан сохранённый кэш');
     } else {
       updateNetStatusBanner();
@@ -418,7 +847,6 @@ function loadFeed(cat, force) {
   showSkeletons();
   var qSuffix = '?t=' + (force ? Date.now() : Math.floor(Date.now() / 300000));
 
-  // Fetch tiny meta.json once (if no currency/weather yet or forced) + lean per-category JSON in parallel
   var needMeta = (!state.currency || !state.weather || force);
   var metaPromise = needMeta ? fetchSnapshotMeta(qSuffix) : Promise.resolve(null);
   var catPromise = fetch('./data/' + cat + '.json' + qSuffix)
@@ -437,7 +865,7 @@ function loadFeed(cat, force) {
       if (needMeta) syncWidgetsFallback();
     })
     .catch(function() {
-      // Seamless fallback to legacy combined data/latest.json
+      // Seamless fallback to combined data/latest.json
       fetch('./data/latest.json' + qSuffix)
         .then(function(r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -464,28 +892,29 @@ function loadFeed(cat, force) {
           throw new Error('Empty snapshot category');
         })
         .catch(function() {
-          if (reqSeq !== state.loadSeq) return;
-          var stale = loadFeedCache(key);
-          if (stale) {
-            state.items = stale.items;
-            state.snapshotTs = stale.snapshotTs || stale.ts || 0;
-            state.isOffline = true;
-            updateNetStatusBanner();
-            renderSourceChips();
-            renderFeed();
-            showToast('Офлайн-режим: показан сохранённый кэш');
+          if (isLocalhostHost()) {
+            fetch('./data/sample.json' + qSuffix)
+              .then(function(r) {
+                if (!r.ok) throw new Error('sample HTTP ' + r.status);
+                return r.json();
+              })
+              .then(function(sample) {
+                if (reqSeq !== state.loadSeq) return;
+                if (sample.rates) applySnapshotRates(sample.rates);
+                if (sample.weather && !state.weather) applyWeatherObject(sample.weather);
+                var sTs = (sample && typeof sample.ts === 'number') ? sample.ts : Date.now();
+                if (sample && sample.data && Array.isArray(sample.data[cat]) && sample.data[cat].length > 0) {
+                  applyLoadedItems(cat, sample.data[cat], sTs, reqSeq, rb);
+                  return;
+                }
+                throw new Error('Empty sample category');
+              })
+              .catch(function() {
+                handleFeedFailure(cat, key, reqSeq, rb, needMeta);
+              });
           } else {
-            state.isOffline = true;
-            updateNetStatusBanner();
-            var feed = document.getElementById('news-feed');
-            if (feed) {
-              feed.innerHTML = '<div class="empty"><div class="empty-icon">📡</div><div class="empty-title">Не удалось загрузить ленту</div><p class="empty-sub">Проверьте подключение к сети</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
-            }
-            updateCount('Офлайн');
+            handleFeedFailure(cat, key, reqSeq, rb, needMeta);
           }
-          state.loading = false;
-          if (rb) rb.classList.remove('spinning');
-          if (needMeta) syncWidgetsFallback();
         });
     });
 }
@@ -493,14 +922,17 @@ function loadFeed(cat, force) {
 function searchAllCategories() {
   vibe(12);
   if (state.globalSearchActive) {
+    saveCurrentTabScroll();
     state.globalSearchActive = false;
     state.globalSearchItems = [];
     state.renderLimit = PAGE_SIZE;
     updateSearchAllButton();
     renderFeed();
+    restoreTabScroll(state.cat + ':' + state.sort);
     return;
   }
   if (state.globalSearchLoading) return;
+  saveCurrentTabScroll();
   var reqSeq = ++state.loadSeq;
   state.globalSearchLoading = true;
   updateSearchAllButton();
@@ -559,6 +991,7 @@ function searchAllCategories() {
     state.renderLimit = PAGE_SIZE;
     updateSearchAllButton();
     renderFeed();
+    restoreTabScroll('global');
   }).catch(function() {
     if (reqSeq !== state.loadSeq || !state.query.trim() || state.sort === 'bookmarks') return;
     state.globalSearchLoading = false;
@@ -577,6 +1010,13 @@ function findItem(id) {
   }
   for (var j = 0; j < state.bookmarks.length; j++) {
     if (state.bookmarks[j].id === id) return state.bookmarks[j];
+  }
+  if (Array.isArray(state.briefingSlides)) {
+    for (var b = 0; b < state.briefingSlides.length; b++) {
+      if (state.briefingSlides[b].item && state.briefingSlides[b].item.id === id) {
+        return state.briefingSlides[b].item;
+      }
+    }
   }
   return null;
 }
@@ -618,6 +1058,8 @@ function toggleBm(id) {
     }
   }
   if (state.readerItemId === id) renderReaderModal(it);
+  var bmModal = document.getElementById('briefing-modal');
+  if (bmModal && bmModal.classList.contains('open')) renderBriefingModal();
 }
 
 function exportBookmarksFile() {
@@ -686,8 +1128,16 @@ function sanitizeRateEntry(entry) {
   return { value: val, prev: Number.isFinite(prev) ? prev : val };
 }
 
+function isValidNumericSeries(arr, expectedLen) {
+  if (!Array.isArray(arr) || arr.length !== expectedLen) return false;
+  for (var i = 0; i < arr.length; i++) {
+    if (typeof arr[i] !== 'number' || !Number.isFinite(arr[i])) return false;
+  }
+  return true;
+}
+
 function applySnapshotRates(ratesObj) {
-  if (!ratesObj) return;
+  if (!ratesObj || typeof ratesObj !== 'object') return;
   if (ratesObj.current) {
     var usd = sanitizeRateEntry(ratesObj.current.USD);
     var eur = sanitizeRateEntry(ratesObj.current.EUR);
@@ -697,8 +1147,17 @@ function applySnapshotRates(ratesObj) {
       updateCurrencyPill(usd.value, eur.value);
     }
   }
-  if (ratesObj.history7d && Array.isArray(ratesObj.history7d.dates) && ratesObj.history7d.dates.length >= 2) {
-    state.ratesHistory = ratesObj.history7d;
+  var h7 = ratesObj.history7d;
+  if (h7 && typeof h7 === 'object' && Array.isArray(h7.dates) && h7.dates.length >= 2) {
+    var len = h7.dates.length;
+    if (isValidNumericSeries(h7.usd, len)) {
+      state.ratesHistory = {
+        dates: h7.dates.map(function(d) { return String(d || '').slice(0, 12); }),
+        usd: h7.usd.slice(),
+        eur: isValidNumericSeries(h7.eur, len) ? h7.eur.slice() : null,
+        cny: isValidNumericSeries(h7.cny, len) ? h7.cny.slice() : null
+      };
+    }
   }
 }
 
@@ -727,6 +1186,14 @@ function loadCurrency() {
     }).catch(function() {});
 }
 
+function formatCbrDateLabel(rawDate) {
+  var dateStr = String(rawDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return dateStr.slice(8, 10) + '.' + dateStr.slice(5, 7);
+  }
+  return new Date(rawDate).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+}
+
 function openRatesModal() {
   vibe(14);
   openModal('rates-modal');
@@ -751,7 +1218,7 @@ function openRatesModal() {
             CNY: d.Valute.CNY ? { value: +(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2), prev: +(d.Valute.CNY.Previous / (d.Valute.CNY.Nominal || 1)).toFixed(2) } : null
           };
         }
-        dates.unshift(new Date(d.Date).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }));
+        dates.unshift(formatCbrDateLabel(d.Date));
         usd.unshift(+(d.Valute.USD.Value / (d.Valute.USD.Nominal || 1)).toFixed(2));
         if (d.Valute.EUR) eur.unshift(+(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2));
         if (d.Valute.CNY) cny.unshift(+(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2));
@@ -814,12 +1281,17 @@ function loadWeather(useGeo) {
   }
   if (useGeo && navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
-      function(p) { fetchByCoords(p.coords.latitude, p.coords.longitude, 'По геопозиции'); showToast('Погода обновлена по геопозиции 📍'); },
-      function() { fetchByCoords(55.7558, 37.6173, 'Москва'); showToast('Показана погода в Москве'); },
+      function(p) {
+        var lat = Math.round(p.coords.latitude * 100) / 100;
+        var lon = Math.round(p.coords.longitude * 100) / 100;
+        fetchByCoords(lat, lon, 'По геопозиции');
+        showToast('Погода обновлена по геопозиции 📍');
+      },
+      function() { fetchByCoords(55.76, 37.62, 'Москва'); showToast('Показана погода в Москве'); },
       { timeout: 3500 }
     );
   } else {
-    fetchByCoords(55.7558, 37.6173, 'Москва');
+    fetchByCoords(55.76, 37.62, 'Москва');
   }
 }
 
@@ -858,12 +1330,9 @@ function adjustFontScale(delta) {
   if (lbl) lbl.textContent = Math.round(s * 100) + '%';
 }
 
-function setSortMode(sortKey) {
+function setSortMode(sortKey, skipSaveAndRestore) {
   if (sortKey !== 'hot' && sortKey !== 'latest' && sortKey !== 'bookmarks') return;
-  var prevSortKey = state.sort;
-  if (prevSortKey && typeof window !== 'undefined') {
-    state.tabScrolls['sort_' + prevSortKey] = window.pageYOffset || document.documentElement.scrollTop || 0;
-  }
+  if (!skipSaveAndRestore) saveCurrentTabScroll();
   state.sort = sortKey;
   state.renderLimit = PAGE_SIZE;
   var ctrl = document.getElementById('seg-control');
@@ -877,26 +1346,30 @@ function setSortMode(sortKey) {
     }
     ctrl.setAttribute('data-active-idx', String(idx));
   }
-  renderFeed();
-  if (typeof window !== 'undefined') {
-    requestAnimationFrame(function() {
-      var savedY = state.tabScrolls['sort_' + sortKey];
-      window.scrollTo({ top: typeof savedY === 'number' ? savedY : 0, behavior: 'instant' });
-    });
+  if (!skipSaveAndRestore) {
+    renderFeed();
+    restoreTabScroll(getCurrentScrollKey());
   }
 }
 
 function applyHashRoute(isInit) {
   var h = (window.location.hash || '').replace('#', '').toLowerCase();
-  if (h === 'hot' || h === 'latest' || h === 'bookmarks') {
+  if (h === 'bookmarks') {
+    setSortMode('bookmarks');
+    if (isInit) {
+      fetchSnapshotMeta('?t=' + Math.floor(Date.now() / 300000)).then(syncWidgetsFallback);
+      return true;
+    }
+    return true;
+  }
+  if (h === 'hot' || h === 'latest') {
     setSortMode(h);
     return false;
   }
-  if (h === 'ai' || h === 'space' || h === 'science' || h === 'tech' || h === 'economy' || h === 'games' || h === 'world') {
+  if (h === 'all' || h === 'ai' || h === 'space' || h === 'science' || h === 'tech' || h === 'economy' || h === 'games' || h === 'world') {
     loadFeed(h.toUpperCase(), false);
     return true;
   }
-  if (isInit) return false;
   return false;
 }
 
@@ -908,7 +1381,12 @@ function initPullToRefresh() {
   var startY = 0;
   var pulling = false;
 
+  function isBlockedTarget(e) {
+    return hasOpenModal() || Boolean(e && e.target && e.target.closest && e.target.closest('.modal-overlay'));
+  }
+
   window.addEventListener('touchstart', function(e) {
+    if (isBlockedTarget(e)) { pulling = false; return; }
     if (window.scrollY <= 2 && e.touches && e.touches.length === 1) {
       startY = e.touches[0].clientY;
       pulling = true;
@@ -916,6 +1394,7 @@ function initPullToRefresh() {
   }, { passive: true });
 
   window.addEventListener('touchmove', function(e) {
+    if (isBlockedTarget(e)) { pulling = false; ptr.classList.remove('visible'); return; }
     if (!pulling || !e.touches || !e.touches[0]) return;
     var dy = e.touches[0].clientY - startY;
     if (dy > 55 && window.scrollY <= 2) {
@@ -925,6 +1404,7 @@ function initPullToRefresh() {
   }, { passive: true });
 
   window.addEventListener('touchend', function(e) {
+    if (isBlockedTarget(e)) { pulling = false; ptr.classList.remove('visible'); return; }
     if (!pulling) return;
     pulling = false;
     var endY = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientY : startY;
@@ -936,13 +1416,19 @@ function initPullToRefresh() {
   }, { passive: true });
 }
 
+function maybeShowPwaBanner() {
+  var b = document.getElementById('pwa-install-banner');
+  if (!b || !state.deferredPrompt) return;
+  if (window.innerWidth >= 768 || safeSessionGet('pwa_d') || isStandaloneMode()) return;
+  if ((window.scrollY || 0) > 260 || (state.userInteractions || 0) >= 2) {
+    b.classList.add('is-visible');
+  }
+}
+
 window.addEventListener('beforeinstallprompt', function(e) {
   e.preventDefault();
   state.deferredPrompt = e;
-  var b = document.getElementById('pwa-install-banner');
-  if (b && window.innerWidth < 768 && !safeSessionGet('pwa_d') && !isStandaloneMode()) {
-    b.classList.add('is-visible');
-  }
+  maybeShowPwaBanner();
 });
 
 function triggerPwaInstall() {
@@ -990,7 +1476,14 @@ if ('serviceWorker' in navigator) {
   var refreshing = false;
   var lastSwUpdateCheck = 0;
   navigator.serviceWorker.addEventListener('controllerchange', function() {
-    if (!refreshing) { refreshing = true; window.location.reload(); }
+    if (refreshing) return;
+    if (typeof hasOpenModal === 'function' && hasOpenModal()) {
+      state.pendingSwReload = true;
+      if (typeof showToast === 'function') showToast('Обновление будет применено после закрытия окна');
+      return;
+    }
+    refreshing = true;
+    window.location.reload();
   });
   window.addEventListener('load', function() {
     navigator.serviceWorker.register('./sw.js').then(function(reg) {
@@ -1018,9 +1511,13 @@ if ('serviceWorker' in navigator) {
 document.addEventListener('DOMContentLoaded', function() {
   setTheme(state.theme);
   adjustFontScale(0);
+  applyTabOrder();
   updateReadControlsUI();
   renderSourceChips();
   renderWatchlistChips();
+  renderBlocklistChips();
+  renderTabOrderSettings();
+  updateOfflinePackUI();
   updateNetStatusBanner();
 
   if (isStandaloneMode()) {
@@ -1048,11 +1545,13 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   var btnBrand = document.getElementById('btn-brand');
-  if (btnBrand) btnBrand.addEventListener('click', function() { setSortMode('hot'); loadFeed('ALL', true); });
+  if (btnBrand) btnBrand.addEventListener('click', function() { setSortMode('hot', true); loadFeed('ALL', true); });
   var btnCurrency = document.getElementById('currency-pill');
   if (btnCurrency) btnCurrency.addEventListener('click', openRatesModal);
   var btnWeather = document.getElementById('weather-pill');
   if (btnWeather) btnWeather.addEventListener('click', openWeatherModal);
+  var btnBriefing = document.getElementById('btn-briefing');
+  if (btnBriefing) btnBriefing.addEventListener('click', openBriefingModal);
   var btnRefresh = document.getElementById('btn-refresh');
   if (btnRefresh) btnRefresh.addEventListener('click', function() { loadFeed(state.cat, true); });
   var btnSettings = document.getElementById('btn-settings');
@@ -1061,6 +1560,9 @@ document.addEventListener('DOMContentLoaded', function() {
     updateReadControlsUI();
     renderSourceChips();
     renderWatchlistChips();
+    renderBlocklistChips();
+    renderTabOrderSettings();
+    updateOfflinePackUI();
     openModal('settings-modal');
   });
 
@@ -1082,23 +1584,23 @@ document.addEventListener('DOMContentLoaded', function() {
     if (btn) openReaderModal(btn.getAttribute('data-digest-id'), state.lastDigestIds);
   });
 
-  // Progressive Load More
+  // Progressive Load More (incremental DOM append)
   var btnLoadMore = document.getElementById('btn-load-more');
   if (btnLoadMore) btnLoadMore.addEventListener('click', function() {
     vibe(10);
-    state.renderLimit = (state.renderLimit || PAGE_SIZE) + PAGE_SIZE;
-    renderFeed();
+    appendMoreFeedCards();
   });
 
-  // Category tabs
+  // Category tabs (save scroll BEFORE changing sort/cat)
   var tabsGrid = document.getElementById('tabs-grid');
   if (tabsGrid) tabsGrid.addEventListener('click', function(e) {
     var tab = e.target.closest('.tab[data-cat]');
     if (!tab) return;
+    saveCurrentTabScroll();
     state.globalSearchActive = false;
     state.globalSearchItems = [];
-    if (state.sort === 'bookmarks') setSortMode('hot');
-    loadFeed(tab.getAttribute('data-cat'), false);
+    if (state.sort === 'bookmarks') setSortMode('hot', true);
+    loadFeed(tab.getAttribute('data-cat'), false, true);
   });
 
   // Segmented sort control
@@ -1120,13 +1622,20 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Search bar & global search across 8 categories
+  // Search bar, mobile focus collapse & global search across 8 categories
+  var appHeader = document.getElementById('app-header');
   var si = document.getElementById('search-input');
   var sc = document.getElementById('search-clear');
   var kbdHint = document.getElementById('search-kbd');
   var btnSearchAll = document.getElementById('btn-search-all');
   var debounce;
   if (si) {
+    si.addEventListener('focus', function() {
+      if (appHeader) appHeader.classList.add('is-search-focus');
+    });
+    si.addEventListener('blur', function() {
+      if (appHeader) appHeader.classList.remove('is-search-focus');
+    });
     si.addEventListener('input', function() {
       state.query = si.value;
       if (!state.query.trim()) {
@@ -1184,7 +1693,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (readLink) { markAsRead(readLink.getAttribute('data-read-id'), false, true); }
   });
 
-  // Reader modal delegation, Prev/Next & touch swipe
+  // Reader modal delegation, Prev/Next & safe touch swipe
   var readerPrev = document.getElementById('reader-prev');
   if (readerPrev) readerPrev.addEventListener('click', function() { navigateReader(-1); });
   var readerNext = document.getElementById('reader-next');
@@ -1194,14 +1703,28 @@ document.addEventListener('DOMContentLoaded', function() {
   if (readerBox) {
     var rTouchX = 0;
     var rTouchY = 0;
+    var rMultiTouch = false;
     readerBox.addEventListener('touchstart', function(e) {
+      if (e.touches && e.touches.length > 1) {
+        rMultiTouch = true;
+        return;
+      }
+      rMultiTouch = false;
       if (e.touches && e.touches.length === 1) {
         rTouchX = e.touches[0].clientX;
         rTouchY = e.touches[0].clientY;
       }
     }, { passive: true });
+    readerBox.addEventListener('touchmove', function(e) {
+      if (e.touches && e.touches.length > 1) rMultiTouch = true;
+    }, { passive: true });
     readerBox.addEventListener('touchend', function(e) {
-      if (!e.changedTouches || !e.changedTouches[0]) return;
+      if (rMultiTouch || (e.touches && e.touches.length > 0)) {
+        rMultiTouch = false;
+        return;
+      }
+      if (window.getSelection && String(window.getSelection() || '').length > 0) return;
+      if (!e.changedTouches || e.changedTouches.length !== 1) return;
       var dx = e.changedTouches[0].clientX - rTouchX;
       var dy = e.changedTouches[0].clientY - rTouchY;
       if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
@@ -1224,23 +1747,38 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   });
 
+  // Briefing modal controls
+  var briefingPrev = document.getElementById('briefing-prev');
+  if (briefingPrev) briefingPrev.addEventListener('click', function() { navigateBriefing(-1); });
+  var briefingNext = document.getElementById('briefing-next');
+  if (briefingNext) briefingNext.addEventListener('click', function() { navigateBriefing(1); });
+  var briefingAct = document.getElementById('briefing-actions');
+  if (briefingAct) briefingAct.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-briefing-action]');
+    if (!btn) return;
+    var act = btn.getAttribute('data-briefing-action');
+    var id = btn.getAttribute('data-id');
+    if (act === 'bookmark') {
+      toggleBm(id);
+    } else if (act === 'open-reader') {
+      var ctxIds = state.briefingSlides.map(function(s) { return s.item.id; });
+      closeModal('briefing-modal');
+      openReaderModal(id, ctxIds);
+    }
+  });
+
   window.addEventListener('scroll', function() {
     if (!state.loading && state.cat && state.sort !== 'bookmarks') {
-      state.tabScrolls[state.cat] = window.pageYOffset || document.documentElement.scrollTop || 0;
+      saveCurrentTabScroll();
     }
+    maybeShowPwaBanner();
   }, { passive: true });
 
   var ratesBody = document.getElementById('rates-body');
   if (ratesBody) {
     ratesBody.addEventListener('click', function(e) {
-      var tr = e.target.closest('tr[data-cur]');
-      if (tr) selectCur(tr.getAttribute('data-cur'));
-    });
-    ratesBody.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter' || e.key === ' ') {
-        var tr = e.target.closest('tr[data-cur]');
-        if (tr) { e.preventDefault(); selectCur(tr.getAttribute('data-cur')); }
-      }
+      var btn = e.target.closest('[data-cur]');
+      if (btn) selectCur(btn.getAttribute('data-cur'));
     });
   }
 
@@ -1288,6 +1826,42 @@ document.addEventListener('DOMContentLoaded', function() {
     if (chip) removeWatchlistTerm(chip.getAttribute('data-watch-remove'));
   });
 
+  // Blocklist (Anti-Watchlist) controls
+  var blockInput = document.getElementById('blocklist-input');
+  var btnBlockAdd = document.getElementById('btn-blocklist-add');
+  if (btnBlockAdd && blockInput) {
+    btnBlockAdd.addEventListener('click', function() {
+      if (addBlocklistTerm(blockInput.value)) blockInput.value = '';
+    });
+    blockInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (addBlocklistTerm(blockInput.value)) blockInput.value = '';
+      }
+    });
+  }
+  var blockChips = document.getElementById('blocklist-chips');
+  if (blockChips) blockChips.addEventListener('click', function(e) {
+    var chip = e.target.closest('[data-block-remove]');
+    if (chip) removeBlocklistTerm(chip.getAttribute('data-block-remove'));
+  });
+
+  // Custom Tab Order controls
+  var tabOrderList = document.getElementById('tab-order-list');
+  if (tabOrderList) tabOrderList.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-tab-move]');
+    if (!btn) return;
+    moveTabOrder(btn.getAttribute('data-tab-move'), Number(btn.getAttribute('data-delta')));
+  });
+  var btnResetTabOrder = document.getElementById('btn-reset-tab-order');
+  if (btnResetTabOrder) btnResetTabOrder.addEventListener('click', resetTabOrder);
+
+  // Offline Pack controls
+  var btnOfflineDl = document.getElementById('btn-offline-pack-download');
+  if (btnOfflineDl) btnOfflineDl.addEventListener('click', downloadOfflinePack);
+  var btnOfflineClr = document.getElementById('btn-offline-pack-clear');
+  if (btnOfflineClr) btnOfflineClr.addEventListener('click', clearOfflinePack);
+
   // Bookmarks Export / Import
   var btnBmExport = document.getElementById('btn-bm-export');
   if (btnBmExport) btnBmExport.addEventListener('click', exportBookmarksFile);
@@ -1319,12 +1893,16 @@ document.addEventListener('DOMContentLoaded', function() {
   if (btnPwaClose) btnPwaClose.addEventListener('click', dismissPwaBanner);
 
   document.addEventListener('click', function(e) {
+    state.userInteractions++;
+    maybeShowPwaBanner();
     var closeBtn = e.target.closest('[data-close-modal]');
     if (closeBtn) { closeModal(closeBtn.getAttribute('data-close-modal')); return; }
     if (e.target && e.target.classList && e.target.classList.contains('modal-overlay')) closeModal(e.target.id);
   });
 
   document.addEventListener('keydown', function(e) {
+    state.userInteractions++;
+    maybeShowPwaBanner();
     if (e.key === 'Escape') { closeAllModals(); return; }
     if (e.key === 'Tab' && hasOpenModal()) {
       var openModalEl = document.querySelector('.modal-overlay.open .modal');
@@ -1346,6 +1924,13 @@ document.addEventListener('DOMContentLoaded', function() {
     if (readerModal && readerModal.classList.contains('open')) {
       if (e.key === 'ArrowLeft') { e.preventDefault(); navigateReader(-1); return; }
       if (e.key === 'ArrowRight') { e.preventDefault(); navigateReader(1); return; }
+      return;
+    }
+
+    var briefingModal = document.getElementById('briefing-modal');
+    if (briefingModal && briefingModal.classList.contains('open')) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); navigateBriefing(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); navigateBriefing(1); return; }
       return;
     }
 

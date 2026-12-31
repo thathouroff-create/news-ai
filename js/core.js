@@ -1,12 +1,17 @@
 /**
- * NEWS AI v4.6 — Core Utilities, Theme Bootstrap & Category Metadata
- * Pure CSP-safe helpers (zero DOM mutation side effects except initial Zero-FOUC theme/font bootstrap).
+ * NEWS AI v4.7.0 — Core Utilities, Category Metadata & Editorial Curation
+ * Delegates shared metadata, 53-bit makeId, safeParseDate, decodeHtmlEntities & hasRussianText to window.NewsShared.
+ * Zero RegExp lookbehind (Safari < 16.4 compatible) and zero DOM mutation side effects.
  */
 'use strict';
 
+var _Shared = (typeof window !== 'undefined' && window.NewsShared) ? window.NewsShared : {};
+
 var THEME_COLORS = { dark: '#09090b', light: '#f4f4f5', indigo: '#080b18' };
-var CATEGORIES = ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
-var CAT_LABELS = {
+var CATEGORIES = Array.isArray(_Shared.CATEGORIES)
+  ? _Shared.CATEGORIES
+  : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+var CAT_LABELS = _Shared.CAT_LABELS || {
   ALL: 'Сводка',
   WORLD: 'Мир',
   TECH: 'Техно',
@@ -16,85 +21,7 @@ var CAT_LABELS = {
   SPACE: 'Космос',
   GAMES: 'Игры'
 };
-
-(function bootstrapTheme() {
-  try {
-    var savedTheme = localStorage.getItem('news_theme') || 'dark';
-    if (!Object.prototype.hasOwnProperty.call(THEME_COLORS, savedTheme)) savedTheme = 'dark';
-    document.documentElement.setAttribute('data-theme', savedTheme);
-    var metaTc = document.getElementById('meta-theme-color');
-    if (metaTc) metaTc.setAttribute('content', THEME_COLORS[savedTheme]);
-
-    var savedFs = parseFloat(localStorage.getItem('news_fs') || '1');
-    if (!isNaN(savedFs) && savedFs >= 0.85 && savedFs <= 1.35) {
-      document.documentElement.style.setProperty('--font-scale', String(savedFs));
-    }
-  } catch (e) {}
-})();
-
-var CAT_SOURCES = {
-  ALL: [
-    { name: 'РБК',          lang: 'ru', w: 1.45 },
-    { name: 'Коммерсантъ',  lang: 'ru', w: 1.35 },
-    { name: 'ТАСС',         lang: 'ru', w: 1.32 },
-    { name: 'РИА Новости',  lang: 'ru', w: 1.30 },
-    { name: 'Ведомости',    lang: 'ru', w: 1.28 },
-    { name: 'Habr',         lang: 'ru', w: 1.15 },
-    { name: 'BBC World',    lang: 'en', w: 1.20 }
-  ],
-  WORLD: [
-    { name: 'BBC World',    lang: 'en', w: 1.35 },
-    { name: 'ТАСС',         lang: 'ru', w: 1.30 },
-    { name: 'РИА Новости',  lang: 'ru', w: 1.28 },
-    { name: 'РБК',          lang: 'ru', w: 1.22 },
-    { name: 'Коммерсантъ',  lang: 'ru', w: 1.18 },
-    { name: 'DW',           lang: 'ru', w: 1.05 }
-  ],
-  TECH: [
-    { name: 'Habr',         lang: 'ru', w: 1.30 },
-    { name: '3DNews',       lang: 'ru', w: 1.25 },
-    { name: 'The Verge',    lang: 'en', w: 1.35 },
-    { name: 'Ars Technica', lang: 'en', w: 1.25 },
-    { name: 'TechCrunch',   lang: 'en', w: 1.20 }
-  ],
-  ECONOMY: [
-    { name: 'Ведомости',    lang: 'ru', w: 1.40 },
-    { name: 'РБК',          lang: 'ru', w: 1.35 },
-    { name: 'Коммерсантъ',  lang: 'ru', w: 1.25 },
-    { name: 'ПРАЙМ',        lang: 'ru', w: 1.25 },
-    { name: 'BBC Business', lang: 'en', w: 1.10 }
-  ],
-  SCIENCE: [
-    { name: 'N+1',            lang: 'ru', w: 1.40 },
-    { name: 'Naked Science',  lang: 'ru', w: 1.20 },
-    { name: 'Phys.org',       lang: 'en', w: 1.35 },
-    { name: 'Quanta Magazine',lang: 'en', w: 1.30 },
-    { name: 'ScienceDaily',   lang: 'en', w: 1.25 }
-  ],
-  GAMES: [
-    { name: 'StopGame',           lang: 'ru', w: 1.35 },
-    { name: '3DNews Игры',        lang: 'ru', w: 1.20 },
-    { name: 'PC Gamer',           lang: 'en', w: 1.35 },
-    { name: 'Eurogamer',          lang: 'en', w: 1.25 },
-    { name: 'Rock Paper Shotgun', lang: 'en', w: 1.20 }
-  ],
-  AI: [
-    { name: 'Habr ИИ',            lang: 'ru', w: 1.40 },
-    { name: 'OpenAI News',        lang: 'en', w: 1.45 },
-    { name: 'Google AI Blog',     lang: 'en', w: 1.35 },
-    { name: 'Hugging Face Blog',  lang: 'en', w: 1.30 },
-    { name: 'MIT Tech Review AI', lang: 'en', w: 1.32 },
-    { name: 'TechCrunch AI',      lang: 'en', w: 1.22 }
-  ],
-  SPACE: [
-    { name: 'NASA',          lang: 'en', w: 1.45 },
-    { name: 'Space.com',     lang: 'en', w: 1.35 },
-    { name: 'ESA',           lang: 'en', w: 1.30 },
-    { name: 'NS Космос',     lang: 'ru', w: 1.32 },
-    { name: 'NS Астрономия', lang: 'ru', w: 1.28 },
-    { name: 'Habr Космос',   lang: 'ru', w: 1.22 }
-  ]
-};
+var CAT_SOURCES = _Shared.FEEDS || {};
 var FEEDS = CAT_SOURCES;
 
 /* Distinct publisher accent classes (CSP-safe: zero inline style=) */
@@ -105,7 +32,6 @@ var SOURCE_TONES = {
   'ТАСС': 'tass',
   'РИА Новости': 'ria',
   'ПРАЙМ': 'prime',
-  'Интерфакс': 'interfax',
   'Habr': 'habr',
   'Habr ИИ': 'habr',
   'BBC World': 'bbc',
@@ -176,18 +102,31 @@ function safeUrl(raw) {
   }
 }
 
+function safeImgUrl(raw) {
+  if (!raw) return '#';
+  try {
+    var u = new URL(String(raw).trim());
+    if (u.protocol === 'https:') return u.href;
+    if (u.protocol === 'http:' && typeof window !== 'undefined' && window.location &&
+        u.origin === window.location.origin &&
+        (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
+      return u.href;
+    }
+    return '#';
+  } catch (e) {
+    return '#';
+  }
+}
+
 function safeIdAttr(rawId) {
   var cleaned = String(rawId || '').replace(/[^a-zA-Z0-9_-]/g, '');
   return cleaned ? 'card-' + cleaned : 'card-item';
 }
 
 function decodeHtmlEntities(str) {
+  if (typeof _Shared.decodeHtmlEntities === 'function') return _Shared.decodeHtmlEntities(str);
   if (!str) return '';
-  var map = { nbsp: ' ', quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", laquo: '«', raquo: '»', mdash: '—', ndash: '–', hellip: '…' };
-  return String(str)
-    .replace(/&#(\d+);/g, function(_, d) { var c = parseInt(d, 10); return c > 0 ? String.fromCharCode(c) : ''; })
-    .replace(/&#x([0-9a-f]+);/gi, function(_, h) { var c = parseInt(h, 16); return c > 0 ? String.fromCharCode(c) : ''; })
-    .replace(/&([a-z0-9]+);/gi, function(m, k) { var l = k.toLowerCase(); return Object.prototype.hasOwnProperty.call(map, l) ? map[l] : m; });
+  return String(str);
 }
 
 function stripHtml(html, maxLen) {
@@ -200,13 +139,9 @@ function stripHtml(html, maxLen) {
   return text.slice(0, maxLen || 210);
 }
 
-function safeParseDate(str) {
-  var now = Date.now();
-  if (!str) return now - 1800000;
-  var s = String(str).trim();
-  var normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(s) ? s.replace(/\s+/, 'T') : s;
-  var ts = Date.parse(normalized);
-  return isNaN(ts) ? (now - 1800000) : Math.min(ts, now);
+function safeParseDate(str, isoStr) {
+  if (typeof _Shared.safeParseDate === 'function') return _Shared.safeParseDate(str, isoStr);
+  return Date.now() - 1800000;
 }
 
 function relTime(ts) {
@@ -230,12 +165,12 @@ function noun(n, one, two, five) {
 }
 
 function makeId(link) {
-  var h = 0;
-  for (var i = 0; i < link.length; i++) h = ((h << 5) - h + link.charCodeAt(i)) | 0;
-  return 'n' + Math.abs(h).toString(36);
+  if (typeof _Shared.makeId === 'function') return _Shared.makeId(link);
+  return 'n0';
 }
 
 function hasRussianText(str) {
+  if (typeof _Shared.hasRussianText === 'function') return _Shared.hasRussianText(str);
   return str ? /[а-яё]/i.test(String(str)) : false;
 }
 
@@ -286,7 +221,7 @@ function isStandaloneMode() {
 var UPPERCASE_BRAND_ALLOWLIST = {
   NASA: true, NVIDIA: true, OPENAI: true, STEAM: true, APPLE: true, GOOGLE: true,
   'РОСКОСМОС': true, 'СБЕРБАНК': true, 'АВТОВАЗ': true, 'ЯНДЕКС': true,
-  'МИНФИН': true, 'ГОСДУМА': true, 'ЦЕНТРОБАНК': true, 'ИНТЕРФАКС': true,
+  'МИНФИН': true, 'ГОСДУМА': true, 'ЦЕНТРОБАНК': true,
   'РОСНЕФТЬ': true, 'ГАЗПРОМ': true
 };
 
@@ -294,11 +229,17 @@ function splitSentences(str) {
   if (!str) return [];
   var norm = String(str).replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
   if (!norm) return [];
-  var marked = norm.replace(/([.!?]+)\s+/g, '$1\u0000').replace(/\n+/g, '\u0000');
+  // Protect common abbreviations and single-letter initials (zero lookbehind)
+  var protectedStr = norm
+    .replace(/(^|[\s(«"])(т\.д\.|т\.п\.|г\.|им\.|тыс\.|млн\.|млрд\.|ст\.|ул\.|др\.|см\.|стр\.)(?=\s)/gi, function (_, pre, abbr) {
+      return pre + abbr.replace(/\./g, '\u0001');
+    })
+    .replace(/(^|[\s(«"])([А-ЯЁA-Z])\.(?=\s+[А-ЯЁA-Zа-яёa-z])/g, '$1$2\u0001');
+  var marked = protectedStr.replace(/([.!?]+)\s+/g, '$1\u0000').replace(/\n+/g, '\u0000');
   var parts = marked.split('\u0000');
   var out = [];
   for (var i = 0; i < parts.length; i++) {
-    var s = parts[i].trim();
+    var s = parts[i].replace(/\u0001/g, '.').trim();
     if (s) out.push(s);
   }
   return out;
@@ -370,9 +311,9 @@ function extractThreeFacts(it, lang) {
   var title = preferEn ? (it.title || it.titleRu || '') : (it.titleRu || it.title || '');
   var desc = preferEn ? (it.desc || it.descRu || '') : (it.descRu || it.desc || '');
   var full = preferEn ? (it.fullText || it.fullTextRu || '') : (it.fullTextRu || it.fullText || '');
-  var combined = (title + '\n' + desc + '\n' + full).trim();
+  var bodyCombined = (desc + '\n' + full).trim();
 
-  var rawSentences = splitSentences(combined).filter(function(s) {
+  var rawSentences = splitSentences(bodyCombined).filter(function(s) {
     return s.length > 20 && !/^(читайте также|подробнее|источник|read more)/i.test(s);
   });
 
@@ -389,11 +330,12 @@ function extractThreeFacts(it, lang) {
     uniqueSentences.push(sent);
   }
 
-  var fact1 = title || (uniqueSentences.length ? uniqueSentences.shift() : '');
+  // Pick fact1 from the first unique sentence in desc/fullText; fall back to title only if none exists
+  var fact1 = uniqueSentences.length > 0 ? uniqueSentences.shift() : title;
 
   var fact2 = '';
   var fact2Idx = -1;
-  var numPattern = /\b(?:\d+[\d\s.,]*%?|\d+\s*(?:млн|млрд|трлн|тыс|руб|долл|\$|€|₽|лет|года|человек|процентов))\b/i;
+  var numPattern = /(?:^|[^a-zа-яё0-9])(?:\d+[\d\s.,]*%|\d+[\d\s.,]*\s*(?:млн|млрд|трлн|тыс(?:\.|яч[аи]?)?|руб(?:\.|л(?:ь|я|ей))?|долл(?:ар(?:а|ов)?)?|\$|€|₽|лет|года|год|человек|процент(?:а|ов|ы)?|км|тонн|million|billion|percent))(?=[^a-zа-яё0-9]|$)/i;
   for (var i = 0; i < uniqueSentences.length; i++) {
     if (numPattern.test(uniqueSentences[i])) {
       fact2 = uniqueSentences[i];
