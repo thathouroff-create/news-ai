@@ -35,7 +35,7 @@ test('shared-core.js UMD parity in Node and Browser global context', () => {
   sandbox.globalThis = sandbox;
   vm.runInNewContext(code, sandbox);
   assert.ok(sandbox.NewsShared, 'Browser UMD should attach NewsShared');
-  assert.deepEqual(sandbox.NewsShared.CATEGORIES, shared.CATEGORIES);
+  assert.deepEqual(Array.from(sandbox.NewsShared.CATEGORIES), shared.CATEGORIES);
   assert.equal(sandbox.NewsShared.makeId('https://example.com/1'), shared.makeId('https://example.com/1'));
 });
 
@@ -104,10 +104,10 @@ test('adaptive source quotas retain >= 4 items per analytical source against 3 h
   const wires = ['WireA', 'WireB', 'WireC'];
   for (let w = 0; w < wires.length; w++) {
     for (let i = 0; i < 20; i++) {
-      const slug = `wire_${w}_${i}`;
+      const slug = `w${w}x${i}`;
       input.push({
         id: shared.makeId(`https://wire${w}.example/${i}`),
-        title: `Срочное сообщение номер ${w} выпуск ${i} уникальная тема ${slug}`,
+        title: `${slug}aa ${slug}bb ${slug}cc ${slug}dd`,
         link: `https://wire${w}.example/${i}`,
         desc: `Лента ${wires[w]} #${i}`,
         date: now - (i * 5 + w + 1) * 60000, // 1..102 min ago
@@ -122,10 +122,10 @@ test('adaptive source quotas retain >= 4 items per analytical source against 3 h
   const analytics = ['AnalyticX', 'AnalyticY', 'AnalyticZ'];
   for (let a = 0; a < analytics.length; a++) {
     for (let i = 0; i < 5; i++) {
-      const slug = `analytic_${a}_${i}`;
+      const slug = `a${a}y${i}`;
       input.push({
         id: shared.makeId(`https://analytic${a}.example/${i}`),
-        title: `Глубокий разбор сектора ${a} глава ${i} исследование ${slug}`,
+        title: `${slug}ee ${slug}ff ${slug}gg ${slug}hh`,
         link: `https://analytic${a}.example/${i}`,
         desc: `Аналитика ${analytics[a]} #${i}`,
         date: now - (12 + i * 1.2 + a * 0.1) * 3600000,

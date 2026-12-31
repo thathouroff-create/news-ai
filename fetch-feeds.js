@@ -491,9 +491,11 @@ function clusterAndDiversify(items, now = Date.now()) {
       if (c.src !== it.src && Math.abs(c.date - it.date) < 24 * 3600 * 1000) {
         const m = similarityMetrics(c._tokens, tokens);
         const minSize = Math.min(c._tokens.length, tokens.length);
-        const isMatch = minSize <= 3
-          ? (m.inter >= 2 && m.overlap >= 0.65 && m.jaccard >= 0.32)
-          : ((m.overlap >= 0.45 && m.inter >= 2) || m.jaccard >= 0.28 || m.inter >= 3);
+        const isMatch = minSize <= 2
+          ? (m.inter >= 2 && m.jaccard >= 0.50)
+          : (minSize === 3
+            ? (m.inter >= 2 && m.overlap >= 0.65 && m.jaccard >= 0.32)
+            : ((m.overlap >= 0.45 && m.inter >= 2) || m.jaccard >= 0.28 || m.inter >= 3));
         if (isMatch) {
           matched = c;
           break;
