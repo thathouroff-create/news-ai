@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; connect-src 'self' https://www.cbr-xml-daily.ru https://api.open-meteo.com https://translate.googleapis.com https://api.mymemory.translated.net; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none';">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self' https://www.cbr-xml-daily.ru https://api.open-meteo.com https://translate.googleapis.com https://api.mymemory.translated.net; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none';">
   <title>News AI — Умный агрегатор новостей</title>
   <meta name="description" content="Быстрый и удобный агрегатор новостей для ПК и смартфона: умный рейтинг, мгновенная сводка, автоперевод, офлайн-режим.">
 
@@ -14,12 +15,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="News AI">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 
   <link rel="preconnect" href="https://www.cbr-xml-daily.ru">
   <link rel="preconnect" href="https://api.open-meteo.com">
-  <link rel="stylesheet" href="styles.css?v=4.5.3">
+  <link rel="stylesheet" href="styles.css?v=4.6.0">
 </head>
 <body>
 
@@ -52,7 +53,7 @@
         <div class="header-controls-inner">
         <div class="search-bar">
           <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" id="search-input" class="search-input" placeholder="Поиск по новостям и источникам…" autocomplete="off" aria-label="Поиск новостей">
+          <input type="search" id="search-input" class="search-input" placeholder="Поиск по новостям и источникам…" autocomplete="off" enterkeyhint="search" aria-label="Поиск новостей">
           <kbd class="search-kbd" id="search-kbd" aria-hidden="true">/</kbd>
           <button type="button" id="search-clear" class="search-clear" aria-label="Очистить поиск">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -108,6 +109,9 @@
 
   <!-- Feed -->
   <main class="feed-container" id="main-content">
+    <div class="search-all-bar is-hidden" id="search-all-bar">
+      <button type="button" class="btn-search-all is-hidden" id="btn-search-all">🔎 Искать во всех 8 рубриках</button>
+    </div>
     <section class="top-digest is-hidden" id="top-digest" aria-label="Топ-5 новостей за день">
       <div class="digest-head">
         <span class="digest-title">🏆 Топ-5 за день</span>
@@ -134,7 +138,7 @@
   </aside>
 
   <!-- Modal: Rates -->
-  <div class="modal-overlay" id="rates-modal" data-modal-close="rates-modal" role="dialog" aria-modal="true" aria-labelledby="rates-modal-title">
+  <div class="modal-overlay" id="rates-modal" role="dialog" aria-modal="true" aria-labelledby="rates-modal-title">
     <div class="modal">
       <div class="modal-head">
         <h3 id="rates-modal-title">Курсы валют ЦБ РФ</h3>
@@ -153,7 +157,7 @@
   </div>
 
   <!-- Modal: Weather -->
-  <div class="modal-overlay" id="weather-modal" data-modal-close="weather-modal" role="dialog" aria-modal="true" aria-labelledby="weather-modal-title">
+  <div class="modal-overlay" id="weather-modal" role="dialog" aria-modal="true" aria-labelledby="weather-modal-title">
     <div class="modal">
       <div class="modal-head">
         <h3 id="weather-modal-title">Погода сейчас</h3>
@@ -167,11 +171,16 @@
   </div>
 
   <!-- Modal: Instant Reader (Быстрая сводка статьи) -->
-  <div class="modal-overlay" id="reader-modal" data-modal-close="reader-modal" role="dialog" aria-modal="true" aria-labelledby="reader-title">
+  <div class="modal-overlay" id="reader-modal" role="dialog" aria-modal="true" aria-labelledby="reader-title">
     <div class="modal modal-reader">
       <div class="modal-head">
         <div class="reader-meta" id="reader-meta"></div>
         <button type="button" class="modal-x" data-close-modal="reader-modal" aria-label="Закрыть режим чтения">✕</button>
+      </div>
+      <div class="reader-nav-bar" id="reader-nav-bar">
+        <button type="button" class="reader-nav-btn" id="reader-prev" aria-label="Предыдущая статья">←</button>
+        <span class="reader-counter" id="reader-counter">1 / 1</span>
+        <button type="button" class="reader-nav-btn" id="reader-next" aria-label="Следующая статья">→</button>
       </div>
       <h3 class="reader-title" id="reader-title"></h3>
       <div id="reader-tldr" class="reader-tldr-wrap"></div>
@@ -185,7 +194,7 @@
   </div>
 
   <!-- Modal: Settings -->
-  <div class="modal-overlay" id="settings-modal" data-modal-close="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+  <div class="modal-overlay" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
     <div class="modal">
       <div class="modal-head">
         <h3 id="settings-modal-title">Настройки</h3>
@@ -223,6 +232,24 @@
           <button type="button" class="toggle-btn" id="btn-toggle-hide-read" role="switch" aria-checked="false" aria-label="Скрыть прочитанные новости"></button>
         </div>
       </div>
+      <div class="setting">
+        <div>
+          <div class="setting-title">Не дублировать Топ-5 в ленте</div>
+          <div class="setting-hint">Скрывать статьи из блока Топ-5 в основном потоке</div>
+        </div>
+        <button type="button" class="toggle-btn" id="btn-toggle-dedup-digest" role="switch" aria-checked="false" aria-label="Не дублировать Топ-5 в ленте"></button>
+      </div>
+      <div class="setting setting-stack">
+        <div>
+          <div class="setting-title">Мои темы / Ключевые слова</div>
+          <div class="setting-hint">Приоритет ×1.35 и метка ★ Ваша тема (до 10 тем)</div>
+        </div>
+        <div class="watchlist-row">
+          <input type="text" id="watchlist-input" class="watchlist-input" maxlength="40" placeholder="Например: ипотека, SpaceX" autocomplete="off" aria-label="Добавить ключевое слово">
+          <button type="button" class="btn-secondary btn-sm" id="btn-watchlist-add">Добавить</button>
+        </div>
+        <div class="watchlist-chips" id="watchlist-chips"></div>
+      </div>
       <div class="setting setting-stack">
         <div class="setting-head-row">
           <div>
@@ -257,10 +284,10 @@
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/core.js?v=4.5.3"></script>
-  <script src="js/storage.js?v=4.5.3"></script>
-  <script src="js/ranking.js?v=4.5.3"></script>
-  <script src="js/ui.js?v=4.5.3"></script>
-  <script src="js/app.js?v=4.5.3"></script>
+  <script src="js/core.js?v=4.6.0"></script>
+  <script src="js/storage.js?v=4.6.0" defer></script>
+  <script src="js/ranking.js?v=4.6.0" defer></script>
+  <script src="js/ui.js?v=4.6.0" defer></script>
+  <script src="js/app.js?v=4.6.0" defer></script>
 </body>
 </html>
