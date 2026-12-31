@@ -1,6 +1,12 @@
 # 🗺️ News AI — Product Roadmap (`ROADMAP.md`)
 
-- **Актуальная версия**: `v4.5.3` (`VERSION`)
+- **Актуальная версия**: `v4.6.0` (`VERSION`)
+
+## ✅ Выполнено в релизе v4.6.0 (Декабрь 2026)
+- [x] **Instant Reader 2.0:** открытие сводки по клику на заголовок/картинку, навигация `←/→` и свайп, отложенный перерендер при скрытии прочитанных, точечное обновление кнопки закладки.
+- [x] **Глобальный поиск и Watchlist:** кнопка `#btn-search-all` по всем 8 рубрикам, персональные темы `news_watchlist` (`×1.35`, `★ Ваша тема`), умный Топ-5 (окно 24ч, имя рубрики, опция дедупликации `news_dedup_digest`) и непрерывный `Hot Score 3.1`.
+- [x] **Качество текста и Safari/PWA-харденинг:** удаление RegExp lookbehind (`splitSentences`), чистый `extractThreeFacts(it, lang)` без заглушек, allowlist брендов в `detectAndCleanClickbait`, CSP `img-src https:`, `no-referrer`, `sw.js` `v4.6.0`, maskable PNG 192/512 + `apple-touch-icon` 180×180.
+- [x] **Бэкенд `fetch-feeds.js` v4.6:** `РИА Новости` и `ПРАЙМ`, HTTPS-картинки из `media:content`/`thumbnail`, исправление дедупликации кластеров и UTC-дат ЦБ РФ.
 
 ## ✅ Выполнено в релизе v4.5.3 (Декабрь 2026 — Hotfix)
 - [x] Плавное сворачивание шапки через `grid-template-rows: 1fr → 0fr` + `translateY(-8px)` и автосброс старого кэша `fc_*` при обновлении (`FEED_CACHE_SCHEMA`).

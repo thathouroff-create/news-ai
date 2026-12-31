@@ -1,14 +1,15 @@
 /**
- * NEWS AI v4.5 — Unified Serverless Data Pipeline (fetch-feeds.js)
+ * NEWS AI v4.6 — Unified Serverless Data Pipeline (fetch-feeds.js)
  * Features:
  *  - Accurate RFC-2822 & ISO-8601 date parser (fixes 100% broken RU dates)
- *  - Multi-URL publisher fallbacks (RBC, N+1, Nature) + last-known-good retention
+ *  - Multi-URL publisher fallbacks + last-known-good retention
+ *  - media:content / media:thumbnail / yandex:enclosure HTTPS-only image extraction
  *  - Per-category weight (w) preservation + URL canonicalization (strips utm_*)
  *  - Full HTML entity decoder + extended fullText extraction for Instant Reader Mode
  *  - Semantic Story Clustering (RU/EN stopwords + Overlap/Jaccard + real clusterItems)
  *  - Batched EN->RU pre-translation (concurrency=4, 120ms pacing + MyMemory fallback)
- *  - Compact JSON serialization (<=60 items/category, strips null/redundant fields)
- *  - Bundled 7-day CBR currency history (Nominal-normalized) + Open-Meteo default weather
+ *  - Compact JSON serialization (<=60 items/category, slimmed latest.json)
+ *  - Bundled 7-day CBR currency history (ISO date prefix, Nominal-normalized) + Open-Meteo default weather
  */
 
 const Parser = require('rss-parser');
@@ -27,7 +28,10 @@ const parser = new Parser({
       ['content:encoded', 'contentEncoded'],
       ['full-text', 'fullTextTag'],
       ['yandex:full-text', 'yandexFullText'],
-      ['enclosure', 'enclosure']
+      ['enclosure', 'enclosure'],
+      ['media:content', 'mediaContent'],
+      ['media:thumbnail', 'mediaThumbnail'],
+      ['yandex:enclosure', 'yandexEnclosure']
     ]
   }
 });
@@ -37,7 +41,7 @@ const FEEDS = {
     { id: 'rbc',        name: 'РБК',          urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.45 },
     { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.35 },
     { id: 'tass',       name: 'ТАСС',          urls: ['https://tass.ru/rss/v2.xml'],                                                                  lang: 'ru', w: 1.32 },
-    { id: 'interfax',   name: 'Интерфакс',     urls: ['https://www.interfax.ru/rss.asp'],                                                             lang: 'ru', w: 1.30 },
+    { id: 'ria',        name: 'РИА Новости',   urls: ['https://ria.ru/export/rss2/archive/index.xml'],                                                lang: 'ru', w: 1.30 },
     { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.28 },
     { id: 'habr',       name: 'Habr',          urls: ['https://habr.com/ru/rss/best/daily/?fl=ru', 'https://habr.com/ru/rss/articles/?fl=ru'],        lang: 'ru', w: 1.15 },
     { id: 'bbc_world',  name: 'BBC World',     urls: ['https://feeds.bbci.co.uk/news/world/rss.xml'],                                                 lang: 'en', w: 1.20, vpnHint: true }
@@ -45,7 +49,7 @@ const FEEDS = {
   WORLD: [
     { id: 'bbc_world',  name: 'BBC World',     urls: ['https://feeds.bbci.co.uk/news/world/rss.xml'],                                                 lang: 'en', w: 1.35, vpnHint: true },
     { id: 'tass',       name: 'ТАСС',          urls: ['https://tass.ru/rss/v2.xml'],                                                                  lang: 'ru', w: 1.30 },
-    { id: 'interfax',   name: 'Интерфакс',     urls: ['https://www.interfax.ru/rss.asp'],                                                             lang: 'ru', w: 1.28 },
+    { id: 'ria',        name: 'РИА Новости',   urls: ['https://ria.ru/export/rss2/archive/index.xml'],                                                lang: 'ru', w: 1.28 },
     { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.22 },
     { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.18 },
     { id: 'dw',         name: 'DW',            urls: ['https://rss.dw.com/rdf/rss-ru-all'],                                                           lang: 'ru', w: 1.05, vpnHint: true }
@@ -61,7 +65,7 @@ const FEEDS = {
     { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.40 },
     { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.35 },
     { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.25 },
-    { id: 'interfax',   name: 'Интерфакс',     urls: ['https://www.interfax.ru/rss.asp'],                                                             lang: 'ru', w: 1.22 },
+    { id: 'prime',      name: 'ПРАЙМ',         urls: ['https://1prime.ru/export/rss2/index.xml'],                                                     lang: 'ru', w: 1.25 },
     { id: 'bbc_biz',    name: 'BBC Business',  urls: ['https://feeds.bbci.co.uk/news/business/rss.xml'],                                              lang: 'en', w: 1.10, vpnHint: true }
   ],
   SCIENCE: [
@@ -119,7 +123,8 @@ const STOPWORDS = new Set([
 
 const SHORT_KEY_TOKENS = new Set([
   'сша', 'цб', 'рф', 'ии', 'оон', 'ввп', 'аэс', 'мкс', 'мид', 'фсб', 'фнс', 'сми', 'нк', 'ес',
-  'gta', 'amd', 'arm', 'ios', 'api', 'gdp', 'fed', 'oil', 'ai', 'gpu', 'cpu', 'xbox', 'ps5'
+  'gta', 'amd', 'arm', 'ios', 'api', 'gdp', 'fed', 'oil', 'ai', 'gpu', 'cpu', 'xbox', 'ps5',
+  'gpt', 'llm', 'nasa', 'esa'
 ]);
 
 const MAX_ITEMS_PER_CATEGORY = 60;
@@ -201,6 +206,55 @@ function safeParseDate(pubDate, isoDate) {
   return Math.min(ts, now);
 }
 
+function toSafeHttpsImage(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    const clean = canonicalizeUrl(rawUrl);
+    if (clean === '#') return null;
+    const u = new URL(clean);
+    return u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function pickMediaUrl(field) {
+  if (!field) return null;
+  if (Array.isArray(field)) {
+    for (const entry of field) {
+      const candidate = pickMediaUrl(entry);
+      if (candidate) return candidate;
+    }
+    return null;
+  }
+  if (typeof field === 'string') return field;
+  if (typeof field === 'object') {
+    if (field.$ && field.$.url) return field.$.url;
+    if (field.url) return field.url;
+  }
+  return null;
+}
+
+function extractImageUrl(it) {
+  const candidates = [
+    pickMediaUrl(it.enclosure),
+    pickMediaUrl(it.mediaContent),
+    pickMediaUrl(it.mediaThumbnail),
+    pickMediaUrl(it.yandexEnclosure)
+  ];
+  for (const cand of candidates) {
+    const safe = toSafeHttpsImage(cand);
+    if (safe) return safe;
+  }
+  const rawHtml = (it.contentEncoded || '') + (it.description || '') + (it.content || '');
+  const m = rawHtml.match(/<img[^>]+src=["'](https:\/\/[^"'>\s]+)/i);
+  if (m) {
+    const safeImg = toSafeHttpsImage(m[1]);
+    if (safeImg) return safeImg;
+  }
+  return null;
+}
+
 async function fetchSourceWithFallback(sourceDef) {
   for (const url of sourceDef.urls) {
     try {
@@ -213,18 +267,7 @@ async function fetchSourceWithFallback(sourceDef) {
         const link = canonicalizeUrl(it.link || it.guid);
         if (link === '#') continue;
 
-        let img = null;
-        if (it.enclosure && it.enclosure.url) {
-          const safeEnc = canonicalizeUrl(it.enclosure.url);
-          if (safeEnc !== '#') img = safeEnc;
-        } else {
-          const rawHtml = (it.contentEncoded || '') + (it.description || '') + (it.content || '');
-          const m = rawHtml.match(/<img[^>]+src=["'](https?:\/\/[^"'>\s]+)/i);
-          if (m) {
-            const safeImg = canonicalizeUrl(m[1]);
-            if (safeImg !== '#') img = safeImg;
-          }
-        }
+        const img = extractImageUrl(it);
 
         const rawBody = it.yandexFullText || it.fullTextTag || it.contentEncoded || it.description || it.content || '';
         const desc = cleanText(it.description || rawBody, 210);
@@ -388,7 +431,7 @@ function normalizeEntities(str) {
     .replace(/банк\s+россии|центробанк[аеу]?|цб\s+рф/g, ' цб ')
     .replace(/вашингтон[аеу]?|соединенн\w+\s+штат\w*/g, ' сша ')
     .replace(/искусственн\w+\s+интеллект\w*|artificial\s+intelligence/g, ' ии ')
-    .replace(/москв[аыеу]/g, ' рф ')
+    .replace(/\b(gpt|claude|gemini|llama|qwen|deepseek|grok)[\s-]+(r?\d+(?:\.\d+)?)\b/gi, (_, m, v) => ' ' + m.toLowerCase() + v.replace(/\./g, '') + ' ')
     .replace(/nasa|наса/g, ' nasa ');
 }
 
@@ -540,8 +583,10 @@ async function fetchCbrRatesHistory() {
           CNY: { value: +(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2), prev: +(d.Valute.CNY.Previous / (d.Valute.CNY.Nominal || 1)).toFixed(2) }
         };
       }
-      const dt = new Date(d.Date);
-      const label = `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const dateStr = String(d.Date || '').slice(0, 10);
+      const label = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+        ? `${dateStr.slice(8, 10)}.${dateStr.slice(5, 7)}`
+        : `${String(new Date(d.Date).getDate()).padStart(2, '0')}.${String(new Date(d.Date).getMonth() + 1).padStart(2, '0')}`;
       dates.unshift(label);
       usd.unshift(+(d.Valute.USD.Value / (d.Valute.USD.Nominal || 1)).toFixed(2));
       eur.unshift(+(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2));
@@ -670,13 +715,14 @@ async function main() {
       const srcItems = (rawBySourceId.get(cfg.id) || []).map(it => ({ ...it, w: cfg.w }));
       catItems = catItems.concat(srcItems);
     }
-    const seen = new Set();
+    const seenLinks = new Set();
+    const seenSrcTitle = new Set();
     const deduped = [];
     for (const it of catItems) {
-      const k = (it.titleRu || it.title).toLowerCase().slice(0, 36);
-      if (!seen.has(k) && !seen.has(it.link)) {
-        seen.add(k);
-        seen.add(it.link);
+      const k = it.src + '|' + (it.titleRu || it.title).toLowerCase().slice(0, 36);
+      if (!seenSrcTitle.has(k) && !seenLinks.has(it.link)) {
+        seenSrcTitle.add(k);
+        seenLinks.add(it.link);
         deduped.push(it);
       }
     }
@@ -703,7 +749,7 @@ async function main() {
 
   // Write tiny meta.json + per-category <CAT>.json files (5-6x faster initial load on mobile)
   const metaPayload = {
-    version: '4.5',
+    version: '4.6',
     ts: snapTs,
     categories: Object.keys(output),
     counts: Object.fromEntries(Object.keys(output).map(k => [k, output[k].length])),
@@ -715,23 +761,32 @@ async function main() {
   for (const cat of Object.keys(output)) {
     fs.writeFileSync(
       path.join(dataDir, `${cat}.json`),
-      JSON.stringify({ version: '4.5', cat, ts: snapTs, items: output[cat] })
+      JSON.stringify({ version: '4.6', cat, ts: snapTs, items: output[cat] })
     );
   }
 
-  // Keep combined latest.json for backward compatibility and fast CI translation cache reuse
+  // Keep combined latest.json (slimmed without clusterItems) for backward compatibility & CI translation cache reuse
+  const slimOutput = {};
+  for (const cat of Object.keys(output)) {
+    slimOutput[cat] = output[cat].map((it) => {
+      if (!it.clusterItems) return it;
+      const copy = { ...it };
+      delete copy.clusterItems;
+      return copy;
+    });
+  }
   const payload = {
-    version: '4.5',
+    version: '4.6',
     ts: snapTs,
     health,
     rates: finalRates,
     weather: finalWeather,
-    data: output
+    data: slimOutput
   };
 
   const jsonStr = JSON.stringify(payload);
   fs.writeFileSync(outFile, jsonStr);
-  console.log(`Successfully wrote v4.5 split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
+  console.log(`Successfully wrote v4.6 split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
 }
 
 main()

@@ -2,18 +2,30 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>News AI v4.5 Core Security, Date, Hot Score 3.0 & AC-1..AC-12 Tests</title>
+  <title>News AI v4.6.0 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
 </head>
 <body>
   <iframe id="appFrame" src="../index.html" style="width:375px;height:812px;border:none;"></iframe>
   <script>
     (function () {
       var frame = document.getElementById('appFrame');
+      var activeTimer = null;
+      var runSeq = 0;
       frame.addEventListener('load', function () {
-        setTimeout(function () {
+        var myRun = ++runSeq;
+        clearTimeout(activeTimer);
+        var existingResult = document.getElementById('result');
+        if (existingResult && existingResult.parentNode) existingResult.parentNode.removeChild(existingResult);
+        activeTimer = setTimeout(function () {
+          if (myRun !== runSeq) return;
           var win = frame.contentWindow;
           var doc = win.document;
+          win.addEventListener('beforeunload', function () {
+            runSeq++;
+            clearTimeout(activeTimer);
+          });
           var pass = 0, fail = 0, lines = [];
+
           function assertEq(name, actual, expected) {
             if (actual === expected) { pass++; }
             else { fail++; lines.push('FAIL: ' + name + ' expected=' + JSON.stringify(expected) + ' got=' + JSON.stringify(actual)); }
@@ -61,7 +73,7 @@
           assert('hotScore boosts cluster 2 > single', cluster2Score > singleScore * 1.5, cluster2Score + ' vs ' + singleScore);
           assert('hotScore boosts cluster 3 > cluster 2 (>2x single)', cluster3Score > cluster2Score && cluster3Score > singleScore * 2.0, cluster3Score + ' vs ' + cluster2Score);
 
-          // 8. AC-1: Read tracking LRU max 400 cap & corruption resilience
+          // 8. Read tracking LRU max 400 cap & corruption resilience
           win.localStorage.setItem('news_read', '{broken-json');
           assertEq('loadReadIds recovers from corrupted JSON', win.loadReadIds().length, 0);
           win.clearReadHistory();
@@ -74,13 +86,19 @@
           win.clearReadHistory();
           assertEq('clearReadHistory empties readIds', win.state.readIds.length, 0);
 
-          // Setup fixture feed for AC-1..AC-6 DOM checks
+          // Setup fixture feed for DOM & AC-1..AC-7 checks
+          var localIconUrl = win.location.origin + '/icons/icon-192.png';
+          var longBody = 'Первый абзац подробного материала о заседании совета директоров и ключевой ставке. ' +
+            'Второй абзац описывает влияние решения на рынок кредитования, ипотеки и вкладов граждан в 2026 году. ' +
+            'Третий абзац содержит прогнозы аналитиков крупнейших банков и инвесткомпаний на ближайшие кварталы. '.repeat(8);
           var fixtureItems = [
             {
               id: 't1',
               title: 'ЦБ РФ сохранил ключевую ставку на заседании',
-              desc: 'Банк России объявил решение по ключевой ставке.',
+              desc: 'Банк России объявил решение по ключевой ставке на уровне 21%.',
+              fullText: longBody,
               link: 'https://rbc.ru/news/1',
+              img: localIconUrl,
               src: 'РБК',
               lang: 'ru',
               w: 1.45,
@@ -96,14 +114,29 @@
             {
               id: 't2',
               title: 'Новый процессор вышел на рынок',
-              desc: 'Подробности архитектуры нового чипа.',
+              desc: 'Подробности архитектуры нового чипа и его производительности.',
               link: 'https://habr.com/ru/news/2',
               src: 'Habr',
               lang: 'ru',
               w: 1.2,
               date: now - 120000
+            },
+            {
+              id: 't3',
+              title: 'Опасная ссылка проверяется фильтром',
+              desc: 'Материал для проверки санитизации URL.',
+              link: 'javascript:alert(1)',
+              src: 'ТАСС',
+              lang: 'ru',
+              w: 1.0,
+              date: now - 180000
             }
           ];
+          win.state.loading = false;
+          win.state.globalSearchActive = false;
+          win.state.globalSearchItems = [];
+          win.state.dedupDigest = false;
+          win.state.watchlist = [];
           win.state.items = fixtureItems.slice();
           win.state.bookmarks = [fixtureItems[0]];
           win.state.mutedSources = [];
@@ -112,65 +145,71 @@
           win.state.query = '';
           win.renderFeed();
 
-          // 9. AC-1 & AC-2: Opening reader marks read, hideRead hides in feed but keeps visible in Bookmarks
+          // 9. Read tracking, hideRead & Bookmarks + timeline sanitization
           win.openReaderModal('t1');
-          assert('AC-1 openReaderModal marks item as read', win.isRead('t1'));
-          assert('AC-7 clusterItems timeline renders real links & sanitizes javascript:', (function () {
+          assert('openReaderModal marks item as read', win.isRead('t1'));
+          assert('clusterItems timeline renders real links & sanitizes javascript:', (function () {
             var tl = win.buildStoryTimeline(fixtureItems[0]);
             return tl.length === 3 && tl[0].link === 'https://rbc.ru/news/1' && tl[2].link === '#';
           })());
           win.closeAllModals();
 
           win.toggleHideRead();
-          assert('AC-2 hideRead hides read article in live feed', doc.querySelectorAll('.news-card').length === 1 && !doc.getElementById('card-t1'));
+          assert('hideRead hides read article in live feed', doc.querySelectorAll('.news-card').length === 2 && !doc.getElementById('card-t1'));
           win.setSortMode('bookmarks');
-          assert('AC-2 read article remains visible in Bookmarks', doc.querySelectorAll('.news-card').length === 1 && Boolean(doc.getElementById('card-t1')));
+          assert('read article remains visible in Bookmarks', doc.querySelectorAll('.news-card').length === 1 && Boolean(doc.getElementById('card-t1')));
           win.setSortMode('hot');
           win.toggleHideRead();
+          win.clearReadHistory();
 
-          // 10. AC-3: Source muting & reset
+          // 10. Source muting & reset
           win.toggleMuteSource('Habr');
-          assert('AC-3 muting Habr hides its cards', doc.querySelectorAll('.news-card').length === 1 && !doc.getElementById('card-t2'));
+          assert('muting Habr hides its cards', doc.querySelectorAll('.news-card').length === 2 && !doc.getElementById('card-t2'));
           win.resetMutedSources();
-          assertEq('AC-3 resetMutedSources restores cards', doc.querySelectorAll('.news-card').length, 2);
+          assertEq('resetMutedSources restores cards', doc.querySelectorAll('.news-card').length, 3);
 
-          // 11. AC-4: Offline & stale snapshot banner
+          // 11. Offline & v4.6.0 6h stale snapshot banner
           win.state.isOffline = true;
           win.state.snapshotTs = Date.now() - 60000;
           win.updateNetStatusBanner();
           var netBanner = doc.getElementById('net-status-banner');
-          assert('AC-4 offline shows net-status-banner', netBanner && !netBanner.classList.contains('is-hidden'));
+          assert('offline shows net-status-banner', netBanner && !netBanner.classList.contains('is-hidden'));
           win.state.isOffline = false;
-          win.state.snapshotTs = Date.now() - 4 * 3600 * 1000;
+          win.state.snapshotTs = Date.now() - 5 * 3600 * 1000;
           win.updateNetStatusBanner();
-          assert('AC-4 stale >3h snapshot shows net-status-banner', netBanner && !netBanner.classList.contains('is-hidden'));
+          assert('v4.6.0 5h snapshot is still fresh (<6h STALE_SNAPSHOT_MS)', netBanner && netBanner.classList.contains('is-hidden'));
+          win.state.snapshotTs = Date.now() - 7 * 3600 * 1000;
+          win.updateNetStatusBanner();
+          assert('v4.6.0 stale >6h (7h) snapshot shows net-status-banner', netBanner && !netBanner.classList.contains('is-hidden'));
           win.state.snapshotTs = Date.now();
           win.updateNetStatusBanner();
-          assert('AC-4 fresh online hides net-status-banner', netBanner && netBanner.classList.contains('is-hidden'));
+          assert('fresh online hides net-status-banner', netBanner && netBanner.classList.contains('is-hidden'));
 
-          // 12. AC-5: Monotonic loadSeq increments on rapid tab switching (non-blocking)
+          // 12. Monotonic loadSeq increments on rapid tab switching (non-blocking)
           var seqBefore = win.state.loadSeq;
           win.state.loading = true;
           win.loadFeed('TECH', true);
           win.loadFeed('SCIENCE', true);
-          assert('AC-5 loadFeed increments loadSeq without blocking on state.loading', win.state.loadSeq === seqBefore + 2 && win.state.cat === 'SCIENCE');
+          assert('loadFeed increments loadSeq without blocking on state.loading', win.state.loadSeq === seqBefore + 2 && win.state.cat === 'SCIENCE');
+          win.state.loading = false;
+          win.state.cat = 'ALL';
 
-          // 13. AC-6: Desktop keyboard navigation j/k/o/b (and ignored inside search input)
+          // 13. Desktop keyboard navigation j/k/o/b (and ignored inside search input)
           win.state.items = fixtureItems.slice();
           win.state.sort = 'hot';
           win.renderFeed();
           doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-          assertEq('AC-6 j focuses first card', win.state.focusedCardIdx, 0);
+          assertEq('j focuses first card', win.state.focusedCardIdx, 0);
           doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-          assertEq('AC-6 second j focuses second card', win.state.focusedCardIdx, 1);
+          assertEq('second j focuses second card', win.state.focusedCardIdx, 1);
           doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'k', bubbles: true }));
-          assertEq('AC-6 k moves focus back to first card', win.state.focusedCardIdx, 0);
+          assertEq('k moves focus back to first card', win.state.focusedCardIdx, 0);
           var searchEl = doc.getElementById('search-input');
           searchEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-          assertEq('AC-6 j inside input does not hijack card focus', win.state.focusedCardIdx, 0);
+          assertEq('j inside input does not hijack card focus', win.state.focusedCardIdx, 0);
 
-          // 14. AC-8: Zero inline style= attributes in index.html & corrupted storage schema guards
-          assertEq('AC-8 zero inline style= in index.html DOM (excluding dynamic html --font-scale)', doc.querySelectorAll('body [style]').length, 0);
+          // 14. Zero inline style= attributes in index.html & corrupted storage schema guards
+          assertEq('zero inline style= in index.html DOM (excluding dynamic html --font-scale)', doc.querySelectorAll('body [style]').length, 0);
 
           win.localStorage.setItem('news_bm', '[null, {"bad":1}, {"id":"ok1","title":"Valid"}]');
           assertEq('loadBookmarks filters poisoned entries', win.loadBookmarks().length, 1);
@@ -184,30 +223,30 @@
           win.setTheme('constructor');
           assertEq('setTheme rejects prototype property names', win.state.theme, 'dark');
 
-          // 15. AC-9: Hot Score 3.0 strict word boundaries & per-tab weights & read penalty
+          // 15. Hot Score 3.1 strict word boundaries (with <0.01 tolerance for 1ms Date.now() tick) & per-tab weights & read penalty
           var plainItem = { id: 'w0', title: 'Обычный обзор дня', desc: 'Спокойный материал.', date: now, w: 1.0, clusterCount: 1 };
           var falseWallet = { id: 'w1', title: 'Оценка сцены театра', desc: 'Новый спектакль в зале.', date: now, w: 1.0, clusterCount: 1 };
           var falseScience = { id: 'w2', title: 'Контракт и брак на заводе', desc: 'Итоги проверки цеха.', date: now, w: 1.0, clusterCount: 1 };
-          assertEq('HotScore 3.0 does not falsely boost сцены/оценка', win.hotScore(falseWallet, 'ALL'), win.hotScore(plainItem, 'ALL'));
-          assertEq('HotScore 3.0 does not falsely boost контракт/брак', win.hotScore(falseScience, 'ALL'), win.hotScore(plainItem, 'ALL'));
+          assert('HotScore 3.1 does not falsely boost сцены/оценка', Math.abs(win.hotScore(falseWallet, 'ALL') - win.hotScore(plainItem, 'ALL')) < 0.01);
+          assert('HotScore 3.1 does not falsely boost контракт/брак', Math.abs(win.hotScore(falseScience, 'ALL') - win.hotScore(plainItem, 'ALL')) < 0.01);
 
           var aiItem = { id: 'ai1', title: 'OpenAI выпустила новую модель ИИ', desc: 'Обновление нейросети GPT.', date: now, w: 1.0, clusterCount: 1 };
           var spaceItem = { id: 'sp1', title: 'NASA показало фото Марса с телескопа', desc: 'Миссия на орбите.', date: now, w: 1.0, clusterCount: 1 };
-          assert('HotScore 3.0 boosts AI higher in AI tab than ECONOMY', win.hotScore(aiItem, 'AI') > win.hotScore(aiItem, 'ECONOMY'));
-          assert('HotScore 3.0 boosts Space higher in SPACE tab than GAMES', win.hotScore(spaceItem, 'SPACE') > win.hotScore(spaceItem, 'GAMES'));
+          assert('HotScore 3.1 boosts AI higher in AI tab than ECONOMY', win.hotScore(aiItem, 'AI') > win.hotScore(aiItem, 'ECONOMY'));
+          assert('HotScore 3.1 boosts Space higher in SPACE tab than GAMES', win.hotScore(spaceItem, 'SPACE') > win.hotScore(spaceItem, 'GAMES'));
 
           win.state.hideRead = false;
           var unreadScore = win.hotScore(aiItem, 'AI');
           win.markAsRead('ai1', true);
           var readScore = win.hotScore(aiItem, 'AI');
-          assert('HotScore 3.0 applies soft read penalty when hideRead is off', readScore < unreadScore * 0.7);
+          assert('HotScore 3.1 applies soft read penalty when hideRead is off', readScore < unreadScore * 0.7);
           win.clearReadHistory();
 
-          // 16. AC-10: 8 category tabs incl. AI & SPACE, clean search placeholder (no "/"), digest & progressive 20+20
-          assertEq('AC-10 exactly 8 category tabs', doc.querySelectorAll('#tabs-grid .tab').length, 8);
-          assert('AC-10 AI and SPACE tabs exist', Boolean(doc.querySelector('.tab[data-cat="AI"]') && doc.querySelector('.tab[data-cat="SPACE"]')));
-          assert('AC-10 search placeholder omits (/)', doc.getElementById('search-input').getAttribute('placeholder').indexOf('(/)') === -1);
-          assert('AC-10 desktop kbd hint exists', Boolean(doc.getElementById('search-kbd')));
+          // 16. 8 category tabs incl. AI & SPACE, clean search placeholder, digest & progressive 20+20
+          assertEq('exactly 8 category tabs', doc.querySelectorAll('#tabs-grid .tab').length, 8);
+          assert('AI and SPACE tabs exist', Boolean(doc.querySelector('.tab[data-cat="AI"]') && doc.querySelector('.tab[data-cat="SPACE"]')));
+          assert('search placeholder omits (/)', doc.getElementById('search-input').getAttribute('placeholder').indexOf('(/)') === -1);
+          assert('desktop kbd hint exists', Boolean(doc.getElementById('search-kbd')));
 
           var manyItems = [];
           for (var mi = 0; mi < 26; mi++) {
@@ -227,22 +266,543 @@
           win.state.query = '';
           win.state.renderLimit = 20;
           win.renderFeed();
-          assertEq('AC-10 progressive rendering caps initial cards at 20', doc.querySelectorAll('.news-card').length, 20);
-          assert('AC-10 load-more button visible for 26 items', !doc.getElementById('load-more-wrap').classList.contains('is-hidden'));
-          assert('AC-10 Top-5 digest rendered', !doc.getElementById('top-digest').classList.contains('is-hidden') && doc.querySelectorAll('.digest-item').length === 5);
+          assertEq('progressive rendering caps initial cards at 20', doc.querySelectorAll('.news-card').length, 20);
+          assert('load-more button visible for 26 items', !doc.getElementById('load-more-wrap').classList.contains('is-hidden'));
+          assert('Top-5 digest rendered', !doc.getElementById('top-digest').classList.contains('is-hidden') && doc.querySelectorAll('.digest-item').length === 5);
 
-          // 17. AC-11: Bookmarks JSON export/import sanitization
+          // 17. Bookmarks JSON export/import sanitization
           var expJson = win.buildBookmarksExportPayload([{ id: 'b1', title: 'Test', link: 'https://rbc.ru/1', src: 'РБК', date: now }]);
           var parsedImp = win.parseBookmarksImport(expJson);
-          assert('AC-11 bookmarks export/import round-trip OK', parsedImp.ok && parsedImp.items.length === 1 && parsedImp.items[0].link === 'https://rbc.ru/1');
+          assert('bookmarks export/import round-trip OK', parsedImp.ok && parsedImp.items.length === 1 && parsedImp.items[0].link === 'https://rbc.ru/1');
           var xssImp = win.parseBookmarksImport('[{"id":"x1","title":"Bad","link":"javascript:alert(1)"}]');
-          assert('AC-11 bookmarks import sanitizes javascript: URLs', xssImp.ok && xssImp.items.length === 1 && xssImp.items[0].link === '#');
-          assert('AC-11 bookmarks import rejects corrupted JSON', !win.parseBookmarksImport('{bad').ok);
+          assert('bookmarks import sanitizes javascript: URLs', xssImp.ok && xssImp.items.length === 1 && xssImp.items[0].link === '#');
+          assert('bookmarks import rejects corrupted JSON', !win.parseBookmarksImport('{bad').ok);
 
-          var pre = document.createElement('pre');
-          pre.id = 'result';
-          pre.textContent = 'TOTAL=' + (pass + fail) + ' PASS=' + pass + ' FAIL=' + fail + (lines.length ? '\n' + lines.join('\n') : '');
-          document.body.appendChild(pre);
+          // ══════════════════════════════════════════════════════════════════
+          // v4.6.0 ADVERSARIAL BLACK-BOX TESTS (AC-1 .. AC-8)
+          // ══════════════════════════════════════════════════════════════════
+
+          // --- AC-1: Title & Image click opens #reader-modal; Ctrl-click & "Источник ↗" preserve external link ---
+          win.state.items = fixtureItems.slice();
+          win.state.sort = 'hot';
+          win.state.query = '';
+          win.state.hideRead = false;
+          win.clearReadHistory();
+          win.renderFeed();
+          win.closeAllModals();
+
+          var card1 = doc.getElementById('card-t1');
+          var titleLink = card1 ? card1.querySelector('.card-title') : null;
+          var cardImg = card1 ? card1.querySelector('.card-img') : null;
+          var srcLink = card1 ? card1.querySelector('.card-link') : null;
+          var readerModal = doc.getElementById('reader-modal');
+
+          assert('AC-1 card-t1 renders .card-title, .card-img, and .card-link', Boolean(titleLink && cardImg && srcLink));
+          assertEq('AC-1 Источник ↗ preserves external href', srcLink.getAttribute('href'), 'https://rbc.ru/news/1');
+          assertEq('AC-1 Источник ↗ preserves target="_blank"', srcLink.getAttribute('target'), '_blank');
+          assertEq('AC-1 XSS link on t3 neutralized to #', doc.querySelector('#card-t3 .card-link').getAttribute('href'), '#');
+
+          // Prevent actual browser navigation in synthetic link clicks after feed handler runs
+          var lastDefaultPrevented = null;
+          function captureNavGuard(ev) {
+            lastDefaultPrevented = ev.defaultPrevented;
+            ev.preventDefault();
+          }
+          doc.body.addEventListener('click', captureNavGuard);
+
+          // Normal left click on .card-title -> opens reader modal & calls preventDefault
+          titleLink.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+          assert('AC-1 left click on .card-title opens #reader-modal', readerModal.classList.contains('open') && win.state.readerItemId === 't1' && lastDefaultPrevented === true);
+          win.closeAllModals();
+
+          // Normal left click on .card-img -> opens reader modal
+          cardImg.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+          assert('AC-1 left click on .card-img opens #reader-modal', readerModal.classList.contains('open') && win.state.readerItemId === 't1');
+          win.closeAllModals();
+
+          // Ctrl+click on .card-title -> does NOT open #reader-modal, lets browser handle link
+          titleLink.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+          assert('AC-1 Ctrl+click on .card-title does not open #reader-modal', !readerModal.classList.contains('open') && lastDefaultPrevented === false);
+
+          // Meta+click (Cmd+click) on .card-title -> does NOT open #reader-modal
+          titleLink.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, metaKey: true }));
+          assert('AC-1 Meta+click on .card-title does not open #reader-modal', !readerModal.classList.contains('open') && lastDefaultPrevented === false);
+          doc.body.removeEventListener('click', captureNavGuard);
+          win.clearReadHistory();
+
+          // --- AC-2: navigateReader(+1 / -1), #reader-counter, boundary disabled buttons, scrollTop=0 ---
+          win.openReaderModal('t1', ['t1', 't2', 't3']);
+          var prevBtn = doc.getElementById('reader-prev');
+          var nextBtn = doc.getElementById('reader-next');
+          var counterEl = doc.getElementById('reader-counter');
+          var rTitleEl = doc.getElementById('reader-title');
+          var modalReaderBox = doc.querySelector('#reader-modal .modal-reader');
+
+          assertEq('AC-2 initial #reader-counter is 1 / 3', counterEl.textContent, '1 / 3');
+          assertEq('AC-2 #reader-prev disabled at start', prevBtn.disabled, true);
+          assertEq('AC-2 #reader-next enabled at start', nextBtn.disabled, false);
+
+          // Boundary: navigateReader(-1) at index 0 is a no-op
+          win.navigateReader(-1);
+          assertEq('AC-2 navigateReader(-1) at start stays on t1', win.state.readerItemId, 't1');
+
+          // Scroll down before navigating forward
+          if (modalReaderBox) modalReaderBox.scrollTop = 140;
+          win.navigateReader(1);
+          assertEq('AC-2 navigateReader(+1) advances to t2', win.state.readerItemId, 't2');
+          assertEq('AC-2 #reader-counter updates to 2 / 3', counterEl.textContent, '2 / 3');
+          assert('AC-2 #reader-title updates to t2 title', rTitleEl.textContent.indexOf('Новый процессор') >= 0, rTitleEl.textContent);
+          assertEq('AC-2 #reader-prev enabled at middle', prevBtn.disabled, false);
+          assertEq('AC-2 #reader-next enabled at middle', nextBtn.disabled, false);
+          assertEq('AC-2 .modal-reader scrollTop resets to 0', modalReaderBox ? modalReaderBox.scrollTop : 0, 0);
+
+          win.navigateReader(1);
+          assertEq('AC-2 navigateReader(+1) advances to t3', win.state.readerItemId, 't3');
+          assertEq('AC-2 #reader-counter updates to 3 / 3', counterEl.textContent, '3 / 3');
+          assertEq('AC-2 #reader-next disabled at end', nextBtn.disabled, true);
+
+          // Boundary: navigateReader(+1) at end is a no-op
+          win.navigateReader(1);
+          assertEq('AC-2 navigateReader(+1) at end stays on t3', win.state.readerItemId, 't3');
+
+          // Keyboard ArrowLeft inside open reader modal
+          doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+          assertEq('AC-2 ArrowLeft navigates back to t2', win.state.readerItemId, 't2');
+          assertEq('AC-2 #reader-counter updates back to 2 / 3', counterEl.textContent, '2 / 3');
+
+          win.navigateReader(-1);
+          assertEq('AC-2 navigateReader(-1) returns to t1', win.state.readerItemId, 't1');
+          assertEq('AC-2 #reader-prev disabled again at 1 / 3', prevBtn.disabled, true);
+          win.closeAllModals();
+          win.clearReadHistory();
+
+          // --- AC-3 (sync part): splitSentences behavior without lookbehind ---
+          assertEq('AC-3 splitSentences handles empty/null', win.splitSentences(null).length, 0);
+          assertEq('AC-3 splitSentences splits 3 sentences', win.splitSentences('Первое! Второе? Третье предложение.').length, 3);
+
+          // --- AC-4: extractThreeFacts deduplication & no filler + EN/RU; detectAndCleanClickbait brand allowlist ---
+          var dupFactsItem = {
+            id: 'f1',
+            title: 'ЦБ РФ повысил ключевую ставку до 21%',
+            desc: 'ЦБ РФ повысил ключевую ставку до 21%. Совет директоров Банка России принял решение на заседании 25 октября в Москве. По словам аналитиков, мера поможет замедлить рост цен.',
+            lang: 'ru'
+          };
+          var factsRu = win.extractThreeFacts(dupFactsItem, 'ru');
+          assertEq('AC-4 extractThreeFacts produces 3 facts', factsRu.length, 3);
+          assert('AC-4 Fact 2 does not duplicate title', factsRu[1].text.indexOf('ЦБ РФ повысил') === -1 && factsRu[1].text.indexOf('25 октября') >= 0, factsRu[1].text);
+          var allFactsStr = factsRu.map(function (x) { return x.text; }).join(' ');
+          assert('AC-4 extractThreeFacts omits canned filler', !/Подробности уточняются|Материал обновляется|Читайте также/i.test(allFactsStr), allFactsStr);
+
+          var minimalItem = {
+            id: 'f2',
+            title: 'Уникальный заголовок новости о важном событии',
+            desc: 'Уникальный заголовок новости о важном событии.',
+            lang: 'ru'
+          };
+          var factsMin = win.extractThreeFacts(minimalItem, 'ru');
+          assertEq('AC-4 extractThreeFacts returns only 1 fact when desc duplicates title (no filler)', factsMin.length, 1);
+
+          var bilingualItem = {
+            id: 'f3',
+            title: 'NASA launches new orbital telescope into deep space',
+            desc: 'The mission cost 450 million dollars and took 6 years to prepare. Experts expect breakthrough observations of exoplanets.',
+            titleRu: 'NASA запустило новый орбитальный телескоп в глубокий космос',
+            descRu: 'Стоимость миссии составила 450 млн долларов. Эксперты ожидают прорывные наблюдения экзопланет.',
+            lang: 'en'
+          };
+          var factsEn = win.extractThreeFacts(bilingualItem, 'en');
+          assert('AC-4 extractThreeFacts(it, en) outputs English facts', factsEn.length === 3 && /NASA launches/i.test(factsEn[0].text) && /450 million/i.test(factsEn[1].text));
+          var factsBilingRu = win.extractThreeFacts(bilingualItem, 'ru');
+          assert('AC-4 extractThreeFacts(it, ru) outputs Russian facts', factsBilingRu.length === 3 && /NASA запустило/i.test(factsBilingRu[0].text));
+
+          var brands = [
+            'NASA показало новые снимки Марса',
+            'NVIDIA представила ускоритель нового поколения',
+            'OPENAI выпустила обновление языковой модели',
+            'РОСКОСМОС успешно провел запуск ракеты'
+          ];
+          for (var bi = 0; bi < brands.length; bi++) {
+            var cbRes = win.detectAndCleanClickbait(brands[bi], '');
+            assertEq('AC-4 brand allowlist preserves ' + brands[bi].split(' ')[0] + ' (isClickbait=false)', cbRes.isClickbait, false);
+            assertEq('AC-4 brand allowlist preserves exact title ' + brands[bi].split(' ')[0], cbRes.cleanTitle, brands[bi]);
+          }
+          var dirtyCb = win.detectAndCleanClickbait('ШОК! НЕВЕРОЯТНЫЙ ПРОРЫВ УЧЕНЫХ!!', 'Ученые открыли новый материал.');
+          assert('AC-4 detectAndCleanClickbait cleans clickbait prefix, !! and ALL CAPS', dirtyCb.isClickbait === true && dirtyCb.cleanTitle.indexOf('ШОК') === -1 && dirtyCb.cleanTitle.indexOf('!!') === -1);
+
+          // Regression: extractThreeFacts keeps desc ending with ellipsis separated from fullText
+          var ellipsisItem = {
+            id: 'f_ell',
+            title: 'Запуск новой спутниковой группировки успешно состоялся',
+            desc: 'Аппараты выведены на орбиту высотой 550 км с помощью тяжелой ракеты…',
+            fullText: 'По словам инженеров, это позволит обеспечить высокоскоростную связь по всей стране.',
+            lang: 'ru'
+          };
+          var factsEll = win.extractThreeFacts(ellipsisItem, 'ru');
+          assert('AC-4 regression: extractThreeFacts keeps desc ending with … separated from fullText',
+            factsEll.length === 3 && factsEll[1].text.indexOf('550 км') >= 0 && factsEll[1].text.indexOf('инженеров') === -1 && factsEll[2].text.indexOf('инженеров') >= 0,
+            JSON.stringify(factsEll));
+
+          // --- AC-5: renderTopDigest 24h priority, contextual heading, toggleDedupDigest ---
+          var digestItems = [
+            { id: 'd_old', title: 'Старая громкая новость 40 часов назад', desc: 'Текст', link: 'https://rbc.ru/d0', src: 'РБК', lang: 'ru', w: 4.5, clusterCount: 4, date: Date.now() - 40 * 3600000 },
+            { id: 'd1', title: 'Свежая космическая миссия 1', desc: 'Описание', link: 'https://nasa.gov/1', src: 'NASA', lang: 'ru', w: 1.2, date: Date.now() - 1 * 3600000 },
+            { id: 'd2', title: 'Свежая космическая миссия 2', desc: 'Описание', link: 'https://space.com/2', src: 'Space.com', lang: 'ru', w: 1.2, date: Date.now() - 2 * 3600000 },
+            { id: 'd3', title: 'Свежая космическая миссия 3', desc: 'Описание', link: 'https://esa.int/3', src: 'ESA', lang: 'ru', w: 1.2, date: Date.now() - 3 * 3600000 },
+            { id: 'd4', title: 'Свежая космическая миссия 4', desc: 'Описание', link: 'https://habr.com/4', src: 'Habr Космос', lang: 'ru', w: 1.2, date: Date.now() - 4 * 3600000 },
+            { id: 'd5', title: 'Свежая космическая миссия 5', desc: 'Описание', link: 'https://naked-science.ru/5', src: 'NS Космос', lang: 'ru', w: 1.2, date: Date.now() - 5 * 3600000 },
+            { id: 'd6', title: 'Шестая свежая новость для остатка ленты', desc: 'Описание', link: 'https://tass.ru/6', src: 'ТАСС', lang: 'ru', w: 1.0, date: Date.now() - 6 * 3600000 }
+          ];
+          win.state.cat = 'SPACE';
+          win.state.sort = 'hot';
+          win.state.query = '';
+          win.state.globalSearchActive = false;
+          win.state.dedupDigest = false;
+          win.state.items = digestItems.slice();
+          win.renderFeed();
+
+          var digestTitleText = doc.querySelector('#top-digest .digest-title').textContent;
+          assertEq('AC-5 renderTopDigest sets contextual category heading for SPACE', digestTitleText, '🏆 Топ-5: Космос');
+          assertEq('AC-5 renderTopDigest picks 5 items', win.state.lastDigestIds.length, 5);
+          assert('AC-5 renderTopDigest prioritizes <=24h over 40h old higher-weight item', win.state.lastDigestIds.indexOf('d_old') === -1);
+          assertEq('AC-5 without dedupDigest all 7 cards render in feed', doc.querySelectorAll('.news-card').length, 7);
+
+          win.toggleDedupDigest();
+          assertEq('AC-5 toggleDedupDigest sets state & localStorage news_dedup_digest=1', win.state.dedupDigest && win.localStorage.getItem('news_dedup_digest') === '1', true);
+          assertEq('AC-5 dedupDigest hides Top-5 IDs from main feed cards', doc.querySelectorAll('.news-card').length, 2);
+          win.toggleDedupDigest(); // restore off
+          assertEq('AC-5 toggling dedupDigest off restores all 7 cards', doc.querySelectorAll('.news-card').length, 7);
+
+          win.state.cat = 'ALL';
+          win.renderFeed();
+          assertEq('AC-5 ALL category digest heading is 🏆 Топ-5 за день', doc.querySelector('#top-digest .digest-title').textContent, '🏆 Топ-5 за день');
+
+          // --- AC-6 (sync Watchlist part): cap 10, XSS sanitization, corrupted JSON, hotScore boost, .badge-watch ---
+          win.localStorage.setItem('news_watchlist', '{corrupted-json');
+          assertEq('AC-6 loadWatchlist recovers from corrupted JSON', win.loadWatchlist().length, 0);
+          win.localStorage.setItem('news_watchlist', '["<scr' + 'ipt>alert(1)</scr' + 'ipt>", "  SpaceX  ", "spacex", null, 42, ""]');
+          var wlLoaded = win.loadWatchlist();
+          assertEq('AC-6 loadWatchlist sanitizes XSS, dedups case-insensitively & filters non-strings', wlLoaded.length, 2);
+          assert('AC-6 loadWatchlist strips angle brackets', wlLoaded[0].indexOf('<') === -1 && wlLoaded[0].indexOf('>') === -1);
+
+          win.state.watchlist = [];
+          win.localStorage.setItem('news_watchlist', '[]');
+          for (var wi = 0; wi < 10; wi++) {
+            assertEq('AC-6 addWatchlistTerm #' + wi + ' succeeds', win.addWatchlistTerm('тема' + wi), true);
+          }
+          assertEq('AC-6 addWatchlistTerm enforces cap 10 (11th rejected)', win.addWatchlistTerm('тема10'), false);
+          assertEq('AC-6 watchlist length capped at 10', win.state.watchlist.length, 10);
+
+          // Test XSS neutralization in rendered #watchlist-chips & .badge-watch
+          while (win.state.watchlist.length > 0) win.removeWatchlistTerm(win.state.watchlist[0]);
+          assertEq('AC-6 removeWatchlistTerm empties watchlist', win.state.watchlist.length, 0);
+          assertEq('AC-6 addWatchlistTerm adds XSS payload safely stripped', win.addWatchlistTerm('"><img src=x onerror=alert(1)>SpaceX'), true);
+          assertEq('AC-6 #watchlist-chips contains zero injected <img> elements', doc.querySelectorAll('#watchlist-chips img').length, 0);
+          assert('AC-6 #watchlist-chips escapes payload safely', doc.querySelectorAll('#watchlist-chips .watchlist-chip').length === 1);
+
+          while (win.state.watchlist.length > 0) win.removeWatchlistTerm(win.state.watchlist[0]);
+          win.addWatchlistTerm('SpaceX');
+          var nonWatchItem = { id: 'nw1', title: 'Запуск спутника на орбиту', desc: 'Подробности миссии на орбите.', link: 'https://example.com/nw1', src: 'ТАСС', lang: 'ru', w: 1.0, date: now };
+          var watchItem = { id: 'wy1', title: 'Запуск спутника SpaceX на орбиту', desc: 'Подробности миссии на орбите.', link: 'https://example.com/wy1', src: 'РБК', lang: 'ru', w: 1.0, date: now };
+          assertEq('AC-6 matchesWatchlist false for non-matching', win.matchesWatchlist(nonWatchItem), false);
+          assertEq('AC-6 matchesWatchlist true case-insensitively', win.matchesWatchlist(watchItem), true);
+          assert('AC-6 hotScore boosts watchlist-matching item (>1.3x)', win.hotScore(watchItem, 'ALL') > win.hotScore(nonWatchItem, 'ALL') * 1.3);
+
+          // Regression: matchesWatchlist short-term word boundary (<=3 chars)
+          assertEq('AC-6 regression: matchesWatchlist "ИИ" matches "ИИ модель"',
+            win.matchesWatchlist({ title: 'Новая ИИ модель показала высокий результат', desc: '' }, ['ИИ']), true);
+          assertEq('AC-6 regression: matchesWatchlist "ИИ" does NOT match substring in "Новости России и реализации"',
+            win.matchesWatchlist({ title: 'Новости России и реализации проекта', desc: 'Итоги совещания.' }, ['ИИ']), false);
+
+          win.state.items = [nonWatchItem, watchItem];
+          win.state.sort = 'hot';
+          win.state.query = '';
+          win.renderFeed();
+          var watchBadgeEl = doc.querySelector('#card-wy1 .badge-watch');
+          assert('AC-6 renders .badge-watch (★ Ваша тема) on matching card', Boolean(watchBadgeEl && watchBadgeEl.textContent.indexOf('★ Ваша тема') >= 0));
+          assert('AC-6 non-matching card has no .badge-watch', !doc.querySelector('#card-nw1 .badge-watch'));
+          win.removeWatchlistTerm('SpaceX');
+
+          // --- AC-7 (sync part): schema, in-place toggleBm, deferred pendingReadRerender, NaN rates ---
+          assertEq('AC-7 FEED_CACHE_SCHEMA === 4.6.0', win.FEED_CACHE_SCHEMA, '4.6.0');
+
+          win.state.items = fixtureItems.slice();
+          win.state.bookmarks = [];
+          win.state.sort = 'hot';
+          win.state.hideRead = false;
+          win.clearReadHistory();
+          win.renderFeed();
+          var cardRefBeforeBm = doc.getElementById('card-t1');
+          win.toggleBm('t1');
+          var cardRefAfterBm = doc.getElementById('card-t1');
+          assert('AC-7 toggleBm updates bookmark button in-place without recreating .news-card DOM node', cardRefBeforeBm === cardRefAfterBm && cardRefAfterBm.querySelector('[data-action="bookmark"]').classList.contains('active'));
+          win.toggleBm('t1');
+          assert('AC-7 second toggleBm removes active state in-place', doc.getElementById('card-t1') === cardRefBeforeBm && !cardRefAfterBm.querySelector('[data-action="bookmark"]').classList.contains('active'));
+
+          // Deferred pendingReadRerender when hideRead=true and reader modal opens
+          win.toggleHideRead();
+          assertEq('AC-7 hideRead is true', win.state.hideRead, true);
+          win.openReaderModal('t1');
+          assert('AC-7 pendingReadRerender deferred while #reader-modal is open', win.state.pendingReadRerender === true && Boolean(doc.getElementById('card-t1')));
+          win.closeModal('reader-modal');
+          assert('AC-7 closing #reader-modal executes pendingReadRerender & hides read card', win.state.pendingReadRerender === false && !doc.getElementById('card-t1'));
+          win.toggleHideRead();
+          win.clearReadHistory();
+
+          // NaN / non-numeric rates resilience
+          var ratesThrew = false;
+          try {
+            win.applySnapshotRates({
+              current: {
+                USD: { value: 'NaN', prev: 'bad' },
+                EUR: { value: 98.45, prev: 'oops' },
+                CNY: { value: null, prev: 12.1 }
+              }
+            });
+            win.state.currency = {
+              USD: { value: NaN, prev: 90 },
+              EUR: { value: 98.45, prev: 'oops' },
+              CNY: { value: undefined, prev: NaN }
+            };
+            win.renderRatesModal();
+          } catch (eRates) {
+            ratesThrew = true;
+          }
+          var ratesRows = doc.querySelectorAll('#rates-body tr');
+          assert('AC-7 renderRatesModal & applySnapshotRates survive NaN/non-numeric rates without throwing', !ratesThrew && ratesRows.length === 1 && doc.getElementById('rates-body').textContent.indexOf('98.45') >= 0);
+
+          // ══════════════════════════════════════════════════════════════════
+          // ASYNC BLACK-BOX TESTS (AC-3 lookbehind & reqSeq, AC-6 Global Search, AC-7/AC-8 files)
+          // ══════════════════════════════════════════════════════════════════
+          var origFetch = win.fetch.bind(win);
+
+          function testJsLookbehindAndNoTts() {
+            var jsUrls = ['../js/core.js', '../js/storage.js', '../js/ranking.js', '../js/ui.js', '../js/app.js'];
+            return Promise.all(jsUrls.map(function (u) {
+              return origFetch(u).then(function (r) { return r.text(); }).then(function (txt) { return { url: u, txt: txt }; });
+            })).then(function (files) {
+              for (var fi = 0; fi < files.length; fi++) {
+                var hasLookbehind = /\(\?<[=!]/.test(files[fi].txt);
+                assertEq('AC-3 zero RegExp lookbehind in ' + files[fi].url, hasLookbehind, false);
+                var hasTts = /speechSynthesis|SpeechSynthesisUtterance/i.test(files[fi].txt);
+                assertEq('AC-7 zero speechSynthesis/TTS in ' + files[fi].url, hasTts, false);
+              }
+            });
+          }
+
+          function testAutoTranslateReqSeqGuard() {
+            var enItem = {
+              id: 'en_race',
+              title: 'Quantum processor milestone achieved in laboratory',
+              desc: 'Researchers built a stable qubit array.',
+              link: 'https://example.com/q1',
+              src: 'The Verge',
+              lang: 'en',
+              w: 1.3,
+              date: now
+            };
+            delete win.state.transCache[enItem.title];
+            delete win.state.transCache[enItem.desc];
+            win.state.items = [enItem];
+            win.state.sort = 'hot';
+            win.state.query = '';
+            win.state.globalSearchActive = false;
+            win.renderFeed();
+
+            var releaseFetch;
+            var fetchBarrier = new Promise(function (resolve) { releaseFetch = resolve; });
+            win.fetch = function (url) {
+              if (String(url).indexOf('translate.googleapis.com') >= 0) {
+                return fetchBarrier.then(function () {
+                  return {
+                    ok: true,
+                    json: function () { return Promise.resolve([[['Перевод не должен попасть в DOM']]]); }
+                  };
+                });
+              }
+              return origFetch.apply(win, arguments);
+            };
+
+            win.state.loadSeq = 500;
+            win.autoTranslateItems([enItem], 500);
+            // Simulate rapid category tab switch before translation resolves
+            win.state.loadSeq = 501;
+            releaseFetch();
+
+            return new Promise(function (resolve) {
+              setTimeout(function () {
+                if (myRun !== runSeq) return resolve();
+                var cardTitle = doc.querySelector('#card-en_race .card-title');
+                assert('AC-3 autoTranslateItems reqSeq race guard blocks stale translation & DOM mutation',
+                  !enItem.titleRu && Boolean(cardTitle) && cardTitle.textContent === enItem.title,
+                  'titleRu=' + JSON.stringify(enItem.titleRu) + ' cardTitle=' + JSON.stringify(cardTitle ? cardTitle.textContent : null) + ' loadSeq=' + win.state.loadSeq);
+                win.fetch = origFetch;
+                resolve();
+              }, 80);
+            });
+          }
+
+          function testGlobalSearchAllCategories() {
+            // Clear category feed caches so fetch mock handles all 8 categories deterministically
+            var cats = win.CATEGORIES || ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+            for (var ci = 0; ci < cats.length; ci++) {
+              win.localStorage.removeItem('fc_' + cats[ci]);
+            }
+
+            var fetchCalls = [];
+            win.fetch = function (url) {
+              var u = String(url);
+              fetchCalls.push(u);
+              var m = u.match(/\.\/data\/([A-Z]+)\.json/);
+              if (m) {
+                var c = m[1];
+                var list = [];
+                if (c === 'ALL') {
+                  list.push({ id: 'gs_shared', title: 'Квантовый прорыв в вычислителях', desc: 'Общий дубль', link: 'https://example.com/shared', src: 'РБК', lang: 'ru', w: 1.4, date: now });
+                } else if (c === 'TECH') {
+                  list.push({ id: 'gs_shared', title: 'Квантовый прорыв в вычислителях', desc: 'Дубль из TECH', link: 'https://example.com/shared', src: 'РБК', lang: 'ru', w: 1.4, date: now });
+                  list.push({ id: 'gs_tech', title: 'Квантовый чип нового поколения', desc: 'Технологическая новость', link: 'https://example.com/tech-q', src: 'Habr', lang: 'ru', w: 1.3, date: now - 10000 });
+                } else if (c === 'SCIENCE') {
+                  list.push({ id: 'gs_sci', title: 'Квантовый эксперимент физиков', desc: 'Научная публикация', link: 'https://example.com/sci-q', src: 'N+1', lang: 'ru', w: 1.35, date: now - 20000 });
+                }
+                return Promise.resolve({
+                  ok: true,
+                  json: function () { return Promise.resolve({ version: '4.6', ts: Date.now(), items: list }); }
+                });
+              }
+              return origFetch.apply(win, arguments);
+            };
+
+            win.state.query = 'квантовый';
+            win.state.sort = 'hot';
+            win.state.globalSearchActive = false;
+            win.state.globalSearchLoading = false;
+            win.updateSearchAllButton();
+            var btnSearchAll = doc.getElementById('btn-search-all');
+            assert('AC-6 #btn-search-all becomes visible when query >= 2 chars', btnSearchAll && !btnSearchAll.classList.contains('is-hidden'));
+
+            win.searchAllCategories();
+            return new Promise(function (resolve) {
+              setTimeout(function () {
+                win.fetch = origFetch;
+                assert('AC-6 searchAllCategories activates globalSearchActive', win.state.globalSearchActive === true, 'active=' + win.state.globalSearchActive + ' loading=' + win.state.globalSearchLoading + ' calls=' + fetchCalls.length + ' items=' + win.state.globalSearchItems.length);
+                assertEq('AC-6 searchAllCategories deduplicates multi-category items (3 unique)', win.state.globalSearchItems.length, 3);
+                var catBadges = doc.querySelectorAll('.news-card .badge-cat');
+                assert('AC-6 global search renders .badge-cat labels on cards', catBadges.length === 3, 'badges=' + catBadges.length);
+                // Toggle off
+                win.searchAllCategories();
+                assertEq('AC-6 toggling searchAllCategories off restores category mode', win.state.globalSearchActive, false);
+
+                // Regression: searchAllCategories ignores stale resolution if state.loadSeq changed before resolution
+                for (var ci2 = 0; ci2 < cats.length; ci2++) {
+                  win.localStorage.removeItem('fc_' + cats[ci2]);
+                }
+                var releaseStaleSearch;
+                var staleBarrier = new Promise(function (res2) { releaseStaleSearch = res2; });
+                win.fetch = function (url) {
+                  if (/\.\/data\/[A-Z]+\.json/.test(String(url))) {
+                    return staleBarrier.then(function () {
+                      return {
+                        ok: true,
+                        json: function () {
+                          return Promise.resolve({
+                            version: '4.6',
+                            ts: Date.now(),
+                            items: [{ id: 'gs_stale', title: 'Квантовый устаревший ответ', desc: 'Не должен активироваться', link: 'https://example.com/stale', src: 'РБК', lang: 'ru', w: 1.0, date: now }]
+                          });
+                        }
+                      };
+                    });
+                  }
+                  return origFetch.apply(win, arguments);
+                };
+                win.state.query = 'квантовый';
+                win.state.sort = 'hot';
+                win.state.globalSearchActive = false;
+                win.state.globalSearchLoading = false;
+                win.state.globalSearchItems = [];
+                win.searchAllCategories();
+                win.state.loadSeq++; // Simulate tab switch / loadFeed advancing loadSeq before fetch resolves
+                releaseStaleSearch();
+
+                setTimeout(function () {
+                  if (myRun !== runSeq) return resolve();
+                  win.fetch = origFetch;
+                  assert('AC-6 regression: searchAllCategories ignores stale resolution when loadSeq changed',
+                    win.state.globalSearchActive === false && win.state.globalSearchItems.length === 0,
+                    'active=' + win.state.globalSearchActive + ' len=' + win.state.globalSearchItems.length);
+                  win.state.globalSearchLoading = false;
+                  win.state.query = '';
+                  win.updateSearchAllButton();
+                  resolve();
+                }, 80);
+              }, 150);
+            });
+          }
+
+          function testManifestIndexSwAndFeedsContract() {
+            return Promise.all([
+              origFetch('../manifest.json').then(function (r) { return r.json(); }),
+              origFetch('../index.html').then(function (r) { return r.text(); }),
+              origFetch('../sw.js').then(function (r) { return r.text(); }),
+              origFetch('../fetch-feeds.js').then(function (r) { return r.text(); })
+            ]).then(function (res) {
+              var manifest = res[0];
+              var htmlTxt = res[1];
+              var swTxt = res[2];
+              var feedsTxt = res[3];
+
+              // AC-7 manifest.json
+              var dispOverride = Array.isArray(manifest.display_override) ? manifest.display_override : [];
+              assertEq('AC-7 manifest.json omits window-controls-overlay', dispOverride.indexOf('window-controls-overlay'), -1);
+              var maskablePng192 = manifest.icons.some(function (ic) { return ic.type === 'image/png' && ic.sizes === '192x192' && ic.purpose === 'maskable'; });
+              var maskablePng512 = manifest.icons.some(function (ic) { return ic.type === 'image/png' && ic.sizes === '512x512' && ic.purpose === 'maskable'; });
+              assert('AC-7 manifest.json includes raster maskable PNGs 192 & 512', maskablePng192 && maskablePng512);
+
+              // AC-7 index.html
+              var cspMatch = htmlTxt.match(/img-src\s+([^;]+)/i);
+              assert('AC-7 index.html CSP img-src omits bare http:', Boolean(cspMatch) && !/\bhttp:/i.test(cspMatch[1]));
+              assert('AC-7 index.html includes meta referrer no-referrer', /<meta\s+name="referrer"\s+content="no-referrer"/i.test(htmlTxt));
+              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.6\.0"[^>]*defer/i.test(htmlTxt));
+              assert('AC-7 index.html links apple-touch-icon.png', /apple-touch-icon\.png/.test(htmlTxt));
+              assertEq('AC-7 zero speechSynthesis in index.html & sw.js', /speechSynthesis/i.test(htmlTxt) || /speechSynthesis/i.test(swTxt), false);
+              assert('AC-7 sw.js APP_VERSION is 4.6.0', /APP_VERSION\s*=\s*['"]4\.6\.0['"]/.test(swTxt));
+
+              // AC-8 fetch-feeds.js parity
+              assert('AC-8 fetch-feeds.js includes РИА Новости & ПРАЙМ', feedsTxt.indexOf('РИА Новости') >= 0 && feedsTxt.indexOf('ПРАЙМ') >= 0);
+              assertEq('AC-8 fetch-feeds.js omits Интерфакс from FEEDS', /name:\s*['"]Интерфакс['"]/.test(feedsTxt), false);
+              assert('AC-8 fetch-feeds.js extracts media:content/thumbnail HTTPS', feedsTxt.indexOf('mediaContent') >= 0 && feedsTxt.indexOf('mediaThumbnail') >= 0);
+            });
+          }
+
+          Promise.resolve()
+            .then(testJsLookbehindAndNoTts)
+            .then(testAutoTranslateReqSeqGuard)
+            .then(testGlobalSearchAllCategories)
+            .then(testManifestIndexSwAndFeedsContract)
+            .catch(function (err) {
+              fail++;
+              lines.push('FAIL: async suite threw: ' + (err && err.message ? err.message : String(err)));
+            })
+            .then(function () {
+              if (myRun !== runSeq) return;
+              // Clean up test mutations in localStorage so Stage 5 visual probes stay isolated
+              win.clearReadHistory();
+              var catsClean = win.CATEGORIES || ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+              for (var ci = 0; ci < catsClean.length; ci++) {
+                win.localStorage.removeItem('fc_' + catsClean[ci]);
+              }
+              win.localStorage.removeItem('news_watchlist');
+              win.localStorage.removeItem('news_dedup_digest');
+              win.localStorage.removeItem('news_bm');
+              win.localStorage.removeItem('news_muted');
+              win.localStorage.removeItem('news_hide_read');
+              win.localStorage.removeItem('news_tr');
+
+              var pre = document.createElement('pre');
+              pre.id = 'result';
+              pre.textContent = 'TOTAL=' + (pass + fail) + ' PASS=' + pass + ' FAIL=' + fail + (lines.length ? '\n' + lines.join('\n') : '');
+              document.body.appendChild(pre);
+            });
         }, 700);
       });
     })();

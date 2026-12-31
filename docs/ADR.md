@@ -1,7 +1,7 @@
-# 🏛 Архитектурная спецификация и ADR: News AI `v4.4.0`
+# 🏛 Архитектурная спецификация и ADR: News AI `v4.6.0`
 
-- **Основание**: [`docs/SPEC.md`](./SPEC.md) (`AC-1..AC-8`)
-- **Автор**: `web_architect` (Фаза 0.5 & 1)
+- **Основание**: [`docs/SPEC.md`](./SPEC.md) & [`docs/CURRENT_TASK.md`](./CURRENT_TASK.md) (`AC-1..AC-8`)
+- **Автор**: `web_architect` / `web_builder`
 - **Статус**: `SPEC_APPROVED`
 
 ---
@@ -30,7 +30,13 @@
 - Убрать все inline `style="..."` из `index.html`, переведя скрытие элементов на CSS-класс `.is-hidden` и оформление последнего пункта настроек на `.setting-last`.
 - Все динамические строки в `app.js` (включая `clusterItems` и список источников в Настройках) проходят `escHtml()` и `safeUrl()`.
 
-### ADR-005: Service Worker v4.4.0 и Update Banner
-- `APP_VERSION = '4.4.0'`, `CACHE_NAME = 'news-ai-v4.4.0'`, `VERSION = 4.4.0`, ассеты `?v=4.4`.
-- `sw.js` больше не вызывает `skipWaiting()` принудительно при наличии активного контроллера? Оставляем безопасный сценарий: `sw.js` ждёт `SKIP_WAITING` (или активируется сразу на первом визите), а `app.js` при `reg.waiting` / `updatefound` показывает ненавязчивый баннер `#sw-update-banner` с кнопкой «Обновить».
-- `deploy.yml` копирует `VERSION` в `.dist/` наряду со статикой, исключая `.agents/`, `tests/`, `qa_screenshots/`, `fetch-feeds.js`, `docs/`.
+### ADR-005: Service Worker v4.6.0 и Update Banner
+- `APP_VERSION = '4.6.0'`, `CACHE_NAME = 'news-ai-v4.6.0'`, `VERSION = 4.6.0`, ассеты `?v=4.6.0`.
+- В `navigate`-обработчике `sw.js` проверяется наличие `?v=4.6.0` в HTML перед записью в `CacheStorage`, чтобы не закэшировать устаревший или битый ответ.
+- `app.js` отслеживает `visibilitychange` (раз в 30 мин) для `reg.update()` и при `navigator.onLine === false` мгновенно отдаёт сохранённый кэш `fc_<CAT>` без ожидания сетевых таймаутов.
+
+### ADR-006: Safari < 16.4, Анти-гонка перевода и Watchlist/Global Search (`v4.6.0`)
+- Заменены все RegExp lookbehind (`(?<=`, `(?<!`) на универсальный `splitSentences()` в `js/core.js`.
+- `autoTranslateItems(items, reqSeq)` сверяет `reqSeq === state.loadSeq` перед каждым батчем и перед обновлением DOM; запись `news_tr` дебаунсится на `400 мс`.
+- Клиентское хранилище расширено безопасными ключами `news_watchlist` (макс. 10 тем `<= 40` симв.) и `news_dedup_digest` (`'1' | '0'`), а `FEED_CACHE_SCHEMA` обновлён до `'4.6.0'`.
+- `fetch-feeds.js` v4.6 заменил `Интерфакс` на `РИА Новости` (`ALL`/`WORLD`) и `ПРАЙМ` (`ECONOMY`), парсит HTTPS-изображения из `media:content`/`media:thumbnail`/`yandex:enclosure` и дедуплицирует по `src + '|' + titlePrefix`, не отбрасывая дублирующие сюжеты разных СМИ до `clusterAndDiversify()`.

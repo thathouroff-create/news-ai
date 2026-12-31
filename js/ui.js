@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.5 — UI Rendering, Digest, Progressive Feed, Modals & HiDPI Chart
+ * NEWS AI v4.6 — UI Rendering, Digest, Progressive Feed, Modals & HiDPI Chart
  * Strict CSP: zero inline style=/on*= attributes; all dynamic strings escaped via escHtml().
  */
 'use strict';
@@ -37,6 +37,59 @@ function updateReadControlsUI() {
   if (hint) hint.textContent = 'Прочитано: ' + state.readIds.length;
   var toggle = document.getElementById('btn-toggle-hide-read');
   if (toggle) toggle.setAttribute('aria-checked', state.hideRead ? 'true' : 'false');
+  var dedupToggle = document.getElementById('btn-toggle-dedup-digest');
+  if (dedupToggle) dedupToggle.setAttribute('aria-checked', state.dedupDigest ? 'true' : 'false');
+}
+
+function renderWatchlistChips() {
+  var box = document.getElementById('watchlist-chips');
+  if (!box) return;
+  var list = Array.isArray(state.watchlist) ? state.watchlist : [];
+  if (!list.length) {
+    box.innerHTML = '<span class="setting-hint">Темы не добавлены</span>';
+    return;
+  }
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var term = list[i];
+    html += '<button type="button" class="watchlist-chip" data-watch-remove="' + escHtml(term) + '" aria-label="Удалить тему ' + escHtml(term) + '">★ ' + escHtml(term) + ' ✕</button>';
+  }
+  box.innerHTML = html;
+}
+
+function updateSearchAllButton() {
+  var bar = document.getElementById('search-all-bar');
+  var btn = document.getElementById('btn-search-all');
+  if (!btn) return;
+  var show = (state.query.trim().length >= 2 || state.globalSearchActive) && state.sort !== 'bookmarks';
+  if (bar) bar.classList.toggle('is-hidden', !show);
+  btn.classList.toggle('is-hidden', !show);
+  if (!show) return;
+  if (state.globalSearchLoading) {
+    btn.textContent = '⏳ Поиск по 8 рубрикам…';
+    btn.disabled = true;
+  } else if (state.globalSearchActive) {
+    var catName = (typeof CAT_LABELS !== 'undefined' && CAT_LABELS[state.cat]) ? CAT_LABELS[state.cat] : state.cat;
+    btn.textContent = '↩ Вернуться в рубрику «' + catName + '»';
+    btn.disabled = false;
+  } else {
+    btn.textContent = '🔎 Искать во всех 8 рубриках';
+    btn.disabled = false;
+  }
+}
+
+function applyReadCardVisual(id) {
+  var card = document.getElementById(safeIdAttr(id));
+  if (card && !card.classList.contains('is-read')) {
+    card.classList.add('is-read');
+    var srcBox = card.querySelector('.card-source');
+    if (srcBox && !srcBox.querySelector('.badge-read')) {
+      var b = document.createElement('span');
+      b.className = 'badge badge-read';
+      b.textContent = '✓ Прочитано';
+      srcBox.appendChild(b);
+    }
+  }
 }
 
 function renderSourceChips() {
@@ -69,13 +122,15 @@ function updateNetStatusBanner() {
     txt.textContent = '📡 Офлайн-режим' + timeStr;
     banner.classList.remove('is-hidden');
   } else if (stale) {
+    var exactTime = formatShortTime(state.snapshotTs);
     var rel = relTime(state.snapshotTs);
+    var timeSuffix = exactTime ? (' (' + exactTime + ')') : '';
     if (rel === 'вчера') {
-      txt.textContent = '⏱ Кэш обновлён вчера';
+      txt.textContent = '⏱ Кэш обновлён вчера' + timeSuffix;
     } else if (/\d+\s*(?:мин|ч|дн)$/.test(rel)) {
-      txt.textContent = '⏱ Кэш обновлён ' + rel + ' назад';
+      txt.textContent = '⏱ Кэш обновлён ' + rel + ' назад' + timeSuffix;
     } else {
-      txt.textContent = '⏱ Кэш от ' + rel;
+      txt.textContent = '⏱ Кэш от ' + (exactTime || rel);
     }
     banner.classList.remove('is-hidden');
   } else {
@@ -103,26 +158,59 @@ function renderTopDigest(rankedItems) {
   var wrap = document.getElementById('top-digest');
   var listEl = document.getElementById('digest-list');
   var btn = document.getElementById('btn-digest-toggle');
-  if (!wrap || !listEl || !btn) return;
+  if (!wrap || !listEl || !btn) {
+    if (typeof state !== 'undefined') state.lastDigestIds = [];
+    return [];
+  }
 
-  var show = state.sort === 'hot' && !state.query.trim() && Array.isArray(rankedItems) && rankedItems.length >= 5;
+  var show = state.sort === 'hot' && !state.query.trim() && !state.globalSearchActive && Array.isArray(rankedItems) && rankedItems.length >= 5;
   if (!show) {
     wrap.classList.add('is-hidden');
-    return;
+    state.lastDigestIds = [];
+    return [];
   }
 
+  var titleEl = wrap.querySelector('.digest-title');
+  if (titleEl) {
+    var catTitle = (typeof CAT_LABELS !== 'undefined' && CAT_LABELS[state.cat]) ? CAT_LABELS[state.cat] : state.cat;
+    titleEl.textContent = state.cat === 'ALL' ? '🏆 Топ-5 за день' : ('🏆 Топ-5: ' + catTitle);
+  }
+
+  var now = Date.now();
+  var dayMs = 86400000;
+  var threeDaysMs = 3 * dayMs;
   var picks = [];
+  var pickedIds = Object.create(null);
   var usedSources = Object.create(null);
+
+  function addPick(cand, enforceUniqueSrc) {
+    if (!cand || pickedIds[cand.id]) return;
+    if (enforceUniqueSrc && usedSources[cand.src]) return;
+    pickedIds[cand.id] = true;
+    usedSources[cand.src] = true;
+    picks.push(cand);
+  }
+
+  // Pass 1: 24h window, max 1 article per publisher
   for (var i = 0; i < rankedItems.length && picks.length < 5; i++) {
-    var cand = rankedItems[i];
-    if (!usedSources[cand.src]) {
-      usedSources[cand.src] = true;
-      picks.push(cand);
-    }
+    if (now - (rankedItems[i].date || 0) <= dayMs) addPick(rankedItems[i], true);
   }
+  // Pass 2: 72h backfill (unused sources first, then remaining)
   for (var j = 0; j < rankedItems.length && picks.length < 5; j++) {
-    if (picks.indexOf(rankedItems[j]) < 0) picks.push(rankedItems[j]);
+    if (now - (rankedItems[j].date || 0) <= threeDaysMs) addPick(rankedItems[j], true);
   }
+  for (var k = 0; k < rankedItems.length && picks.length < 5; k++) {
+    if (now - (rankedItems[k].date || 0) <= threeDaysMs) addPick(rankedItems[k], false);
+  }
+  // Pass 3: remaining items (unused sources first, then any)
+  for (var m = 0; m < rankedItems.length && picks.length < 5; m++) {
+    addPick(rankedItems[m], true);
+  }
+  for (var n = 0; n < rankedItems.length && picks.length < 5; n++) {
+    addPick(rankedItems[n], false);
+  }
+
+  state.lastDigestIds = picks.map(function(x) { return x.id; });
 
   var html = '';
   for (var p = 0; p < picks.length; p++) {
@@ -146,6 +234,7 @@ function renderTopDigest(rankedItems) {
   btn.setAttribute('aria-expanded', state.digestOpen ? 'true' : 'false');
   var arrow = btn.querySelector('.digest-chevron');
   if (arrow) arrow.textContent = state.digestOpen ? 'Скрыть ▲' : 'Показать ▼';
+  return state.lastDigestIds;
 }
 
 /* ═══ MAIN FEED RENDER (Progressive 20+20+20) ═══ */
@@ -155,9 +244,13 @@ function renderFeed() {
   var moreBtn = document.getElementById('btn-load-more');
   if (!feed) return;
 
+  updateSearchAllButton();
+
   var isBookmarksMode = (state.sort === 'bookmarks');
-  if (state.loading && !isBookmarksMode && !state.items.length) return;
-  var sourceArray = isBookmarksMode ? state.bookmarks.slice() : state.items.slice();
+  if (state.loading && !isBookmarksMode && !state.globalSearchActive && !state.items.length) return;
+  var sourceArray = isBookmarksMode
+    ? state.bookmarks.slice()
+    : (state.globalSearchActive ? state.globalSearchItems.slice() : state.items.slice());
   var preFilterCount = sourceArray.length;
 
   if (!isBookmarksMode) {
@@ -200,15 +293,21 @@ function renderFeed() {
   }
 
   if (state.sort === 'hot') {
-    sourceArray = rankAndDiversify(sourceArray, state.cat);
+    sourceArray = rankAndDiversify(sourceArray, state.globalSearchActive ? 'ALL' : state.cat);
   } else if (state.sort === 'latest') {
     sourceArray.sort(function(a, b) { return b.date - a.date; });
   }
 
-  state.visibleItems = sourceArray;
-  renderTopDigest(sourceArray);
+  var digestIds = renderTopDigest(sourceArray);
+  var feedItems = sourceArray;
+  if (state.dedupDigest && digestIds.length > 0 && state.sort === 'hot' && !state.query.trim() && !state.globalSearchActive) {
+    var deduped = sourceArray.filter(function(it) { return digestIds.indexOf(it.id) < 0; });
+    if (deduped.length > 0) feedItems = deduped;
+  }
 
-  var total = sourceArray.length;
+  state.visibleItems = feedItems;
+
+  var total = feedItems.length;
   var limit = Math.max(PAGE_SIZE, state.renderLimit || PAGE_SIZE);
   var sliceEnd = Math.min(total, limit);
   if (state.focusedCardIdx >= sliceEnd) state.focusedCardIdx = -1;
@@ -221,10 +320,10 @@ function renderFeed() {
 
   var html = '';
   for (var i = 0; i < sliceEnd; i++) {
-    var it = sourceArray[i];
+    var it = feedItems[i];
     var bm = isBookmarked(it.id);
     var read = isRead(it.id);
-    var top = (state.sort === 'hot' && i === 0 && !state.query.trim());
+    var top = (state.sort === 'hot' && i === 0 && !state.query.trim() && !state.globalSearchActive);
     var isForeign = (it.lang === 'en' || !hasRussianText(it.title));
     var translated = isForeign && hasRussianText(it.titleRu);
     var rawTitle = (translated ? it.titleRu : it.title);
@@ -233,6 +332,10 @@ function renderFeed() {
     var cb = detectAndCleanClickbait(rawTitle, displayDesc);
     var displayTitle = cb.cleanTitle;
     var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">✨ Без кликбейта</span>' : '';
+    var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">★ Ваша тема</span>' : '';
+    var catBadge = (state.globalSearchActive && it._cat)
+      ? '<span class="badge badge-cat">' + escHtml((typeof CAT_LABELS !== 'undefined' && CAT_LABELS[it._cat]) ? CAT_LABELS[it._cat] : it._cat) + '</span>'
+      : '';
 
     var hrefUrl = escHtml(safeUrl(it.link));
     var imgUrl = it.img ? escHtml(safeUrl(it.img)) : '';
@@ -246,6 +349,8 @@ function renderFeed() {
         '<div class="card-meta">' +
           '<div class="card-source">' +
             '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
+            catBadge +
+            watchBadge +
             (hasCluster ? '<span class="badge badge-cluster">🔥 Сюжет · ' + Number(it.clusterCount) + ' ист.</span>' : '') +
             (isForeign ? '<span class="badge badge-translated">RU Перевод</span>' : '') +
             (read ? '<span class="badge badge-read">✓ Прочитано</span>' : '') +
@@ -255,11 +360,11 @@ function renderFeed() {
         '</div>' +
         '<div class="card-body">' +
           '<div class="card-text">' +
-            '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-title" data-read-id="' + escHtml(it.id) + '">' + escHtml(displayTitle) + '</a>' +
+            '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-title" data-action="reader" data-id="' + escHtml(it.id) + '" data-read-id="' + escHtml(it.id) + '">' + escHtml(displayTitle) + '</a>' +
             (displayDesc ? '<p class="card-desc">' + escHtml(displayDesc) + '</p>' : '') +
             (alsoText ? '<div class="card-also">' + alsoText + '</div>' : '') +
           '</div>' +
-          (imgUrl && imgUrl !== '#' ? '<img src="' + imgUrl + '" alt="" class="card-img" loading="lazy" referrerpolicy="no-referrer">' : '') +
+          (imgUrl && imgUrl !== '#' ? '<img src="' + imgUrl + '" alt="" class="card-img" loading="lazy" referrerpolicy="no-referrer" data-action="reader" data-id="' + escHtml(it.id) + '">' : '') +
         '</div>' +
       '</div>' +
       '<div class="card-actions">' +
@@ -287,15 +392,34 @@ function renderFeed() {
 }
 
 /* ═══ READER MODAL ═══ */
-function openReaderModal(id) {
+function openReaderModal(id, contextIds) {
   var it = findItem(id);
   if (!it) return;
   vibe(12);
-  markAsRead(id);
+
+  if (Array.isArray(contextIds) && contextIds.length > 0) {
+    state.readerContextIds = contextIds.slice();
+  } else {
+    var vis = Array.isArray(state.visibleItems) ? state.visibleItems.map(function(x) { return x.id; }) : [];
+    state.readerContextIds = vis.indexOf(id) >= 0 ? vis : [id];
+  }
+  state.readerContextIdx = state.readerContextIds.indexOf(id);
+
+  if (state.hideRead && state.sort !== 'bookmarks') {
+    markAsRead(id, true);
+    applyReadCardVisual(id);
+    state.pendingReadRerender = true;
+  } else {
+    markAsRead(id);
+  }
+
   state.readerItemId = id;
   state.readerLang = 'ru';
   renderReaderModal(it);
   openModal('reader-modal');
+
+  var modalBox = document.querySelector('#reader-modal .modal-reader');
+  if (modalBox) modalBox.scrollTop = 0;
 
   var isForeign = (it.lang === 'en' || !hasRussianText(it.title));
   if (isForeign && !hasRussianText(it.fullTextRu)) {
@@ -309,6 +433,15 @@ function openReaderModal(id) {
       if (state.readerItemId === it.id && state.readerLang === 'ru') renderReaderModal(it);
     });
   }
+}
+
+function navigateReader(delta) {
+  if (!Array.isArray(state.readerContextIds) || !state.readerContextIds.length) return;
+  var nextIdx = state.readerContextIdx + delta;
+  if (nextIdx < 0 || nextIdx >= state.readerContextIds.length) return;
+  var nextId = state.readerContextIds[nextIdx];
+  if (!nextId) return;
+  openReaderModal(nextId, state.readerContextIds);
 }
 
 function renderReaderModal(it) {
@@ -340,27 +473,47 @@ function renderReaderModal(it) {
 
   var cb = detectAndCleanClickbait(titleTxt, bodyTxt);
   var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">✨ Без кликбейта</span>' : '';
+  var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">★ Ваша тема</span>' : '';
   var toneCls = getSourceToneClass(it.src);
 
   if (metaEl) {
     metaEl.innerHTML = '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
+      watchBadge +
       (isForeign ? '<span class="badge ' + (isViewRu ? 'badge-translated' : 'badge-lang') + '">' + (isViewRu ? 'RU Перевод' : 'EN Оригинал') + '</span>' : '') +
       cleanBadge +
       '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>';
   }
+
+  var prevBtn = document.getElementById('reader-prev');
+  var nextBtn = document.getElementById('reader-next');
+  var counterEl = document.getElementById('reader-counter');
+  var ctxLen = Array.isArray(state.readerContextIds) ? state.readerContextIds.length : 0;
+  var ctxIdx = state.readerContextIdx;
+  if (counterEl) {
+    counterEl.textContent = (ctxLen > 0 && ctxIdx >= 0) ? ((ctxIdx + 1) + ' / ' + ctxLen) : '1 / 1';
+  }
+  if (prevBtn) prevBtn.disabled = !(ctxLen > 0 && ctxIdx > 0);
+  if (nextBtn) nextBtn.disabled = !(ctxLen > 0 && ctxIdx >= 0 && ctxIdx < ctxLen - 1);
+
   titleEl.textContent = cb.cleanTitle;
 
   if (tldrEl) {
-    var facts = extractThreeFacts(it);
-    var tldrHtml = '<div class="tldr-box">' +
-      '<div class="tldr-head"><span class="tldr-badge">⚡ 3 главных факта</span><span class="tldr-time">Чтение за 15 секунд</span></div>' +
-      '<div class="tldr-items">';
-    for (var f = 0; f < facts.length; f++) {
-      tldrHtml += '<div class="tldr-item"><span class="tldr-num">' + facts[f].num + '</span>' +
-        '<div class="tldr-content"><div class="tldr-label">' + escHtml(facts[f].label) + '</div><div class="tldr-text">' + escHtml(facts[f].text) + '</div></div></div>';
+    var facts = extractThreeFacts(it, state.readerLang);
+    if (facts.length > 0) {
+      var tldrHtml = '<div class="tldr-box">' +
+        '<div class="tldr-head"><span class="tldr-badge">⚡ 3 главных факта</span><span class="tldr-time">Чтение за 15 секунд</span></div>' +
+        '<div class="tldr-items">';
+      for (var f = 0; f < facts.length; f++) {
+        tldrHtml += '<div class="tldr-item"><span class="tldr-num">' + facts[f].num + '</span>' +
+          '<div class="tldr-content"><div class="tldr-label">' + escHtml(facts[f].label) + '</div><div class="tldr-text">' + escHtml(facts[f].text) + '</div></div></div>';
+      }
+      tldrHtml += '</div></div>';
+      tldrEl.innerHTML = tldrHtml;
+      tldrEl.classList.remove('is-hidden');
+    } else {
+      tldrEl.innerHTML = '';
+      tldrEl.classList.add('is-hidden');
     }
-    tldrHtml += '</div></div>';
-    tldrEl.innerHTML = tldrHtml;
   }
 
   if (tlEl) {
@@ -421,12 +574,15 @@ function renderRatesModal() {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       if (!r.data) continue;
-      var diff = r.data.value - r.data.prev;
+      var val = Number(r.data.value);
+      if (!Number.isFinite(val)) continue;
+      var prev = Number(r.data.prev);
+      var diff = Number.isFinite(prev) ? (val - prev) : 0;
       var activeCls = (state.selectedCur === r.key) ? 'rate-row active' : 'rate-row';
       var diffCls = diff > 0 ? 'rate-diff-up' : (diff < 0 ? 'rate-diff-down' : 'rate-diff-flat');
       h += '<tr class="' + activeCls + '" data-cur="' + r.key + '" tabindex="0" role="button" aria-label="Показать график ' + r.label + '">' +
         '<td><span class="cur-sym">' + r.sym + '</span>' + r.label + '</td>' +
-        '<td><b>' + r.data.value.toFixed(2) + ' ₽</b></td>' +
+        '<td><b>' + val.toFixed(2) + ' ₽</b></td>' +
         '<td class="rate-diff ' + diffCls + '">' + (diff > 0 ? '+' : '') + diff.toFixed(2) + '</td>' +
       '</tr>';
     }
@@ -560,6 +716,7 @@ function openModal(id) {
     state.lastFocusedEl = document.activeElement;
   }
   el.classList.add('open');
+  document.body.classList.add('modal-open');
   var closeBtn = el.querySelector('.modal-x');
   if (closeBtn && closeBtn.focus) closeBtn.focus();
 }
@@ -575,13 +732,33 @@ function restoreModalFocus() {
 function closeModal(id) {
   var el = document.getElementById(id);
   if (el) el.classList.remove('open');
-  if (!hasOpenModal()) restoreModalFocus();
+  if (!hasOpenModal()) {
+    document.body.classList.remove('modal-open');
+    restoreModalFocus();
+  }
+  if (id === 'reader-modal') {
+    state.readerItemId = null;
+    if (state.pendingReadRerender) {
+      state.pendingReadRerender = false;
+      if (typeof renderFeed === 'function') renderFeed();
+    }
+  }
 }
 
 function closeAllModals() {
+  var readerEl = document.getElementById('reader-modal');
+  var wasReaderOpen = Boolean(readerEl && readerEl.classList.contains('open'));
   var openEls = document.querySelectorAll('.modal-overlay.open');
   for (var i = 0; i < openEls.length; i++) openEls[i].classList.remove('open');
+  document.body.classList.remove('modal-open');
   restoreModalFocus();
+  if (wasReaderOpen) {
+    state.readerItemId = null;
+    if (state.pendingReadRerender) {
+      state.pendingReadRerender = false;
+      if (typeof renderFeed === 'function') renderFeed();
+    }
+  }
 }
 
 function initAutoCompactHeader() {

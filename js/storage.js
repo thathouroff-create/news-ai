@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.5 — Safe Versioned Storage & Bookmarks Export/Import
+ * NEWS AI v4.6 — Safe Versioned Storage & Bookmarks Export/Import
  * Guards every localStorage/sessionStorage call, recovers from corrupted JSON, evicts feed caches on QuotaExceededError.
  */
 'use strict';
@@ -86,7 +86,29 @@ function loadMutedSources() {
   return out;
 }
 
-var FEED_CACHE_SCHEMA = '4.5.3';
+function loadWatchlist() {
+  var raw = safeJSON(safeStorageGet('news_watchlist'), []);
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < raw.length && out.length < 10; i++) {
+    if (typeof raw[i] !== 'string') continue;
+    var cleaned = raw[i].replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!cleaned) continue;
+    var key = cleaned.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function loadDedupDigest() {
+  return safeStorageGet('news_dedup_digest') === '1';
+}
+
+var FEED_CACHE_SCHEMA = '4.6.0';
 
 function loadFeedCache(key) {
   var cached = safeJSON(safeStorageGet(key), null);
@@ -130,7 +152,7 @@ function buildBookmarksExportPayload(bookmarks) {
   var list = Array.isArray(bookmarks) ? bookmarks : [];
   return JSON.stringify({
     app: 'news-ai',
-    version: '4.5',
+    version: '4.6',
     exportedAt: new Date().toISOString(),
     bookmarks: list.slice(0, 200)
   }, null, 2);

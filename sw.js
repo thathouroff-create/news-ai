@@ -1,21 +1,24 @@
 'use strict';
 
-const APP_VERSION = '4.5.3';
+const APP_VERSION = '4.6.0';
 const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.5.3',
-  './js/core.js?v=4.5.3',
-  './js/storage.js?v=4.5.3',
-  './js/ranking.js?v=4.5.3',
-  './js/ui.js?v=4.5.3',
-  './js/app.js?v=4.5.3',
+  './styles.css?v=4.6.0',
+  './js/core.js?v=4.6.0',
+  './js/storage.js?v=4.6.0',
+  './js/ranking.js?v=4.6.0',
+  './js/ui.js?v=4.6.0',
+  './js/app.js?v=4.6.0',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png'
 ];
 
 // High-cardinality query-keyed translation APIs are already bounded in localStorage['news_tr'] (<=300).
@@ -84,6 +87,7 @@ function putOwnCache(event, req, response) {
   if (event && typeof event.waitUntil === 'function') {
     event.waitUntil(writePromise);
   }
+  return writePromise;
 }
 
 function hasContentType(response, pattern) {
@@ -152,7 +156,19 @@ self.addEventListener('fetch', (event) => {
       fetchWithTimeout(event.request, 3500)
         .then((response) => {
           if (response && response.status === 200 && hasContentType(response, /text\/html/i)) {
-            putOwnCache(event, './index.html', response);
+            const copyForCache = response.clone();
+            const copyForCheck = response.clone();
+            const cachePromise = copyForCheck.text()
+              .then((txt) => {
+                if (txt.indexOf('?v=' + APP_VERSION) >= 0) {
+                  return putOwnCache(null, './index.html', copyForCache);
+                }
+                return null;
+              })
+              .catch(() => {});
+            if (typeof event.waitUntil === 'function') {
+              event.waitUntil(cachePromise);
+            }
           }
           return response;
         })

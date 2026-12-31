@@ -1,11 +1,9 @@
 /**
- * NEWS AI v4.5 — Hot Score 3.0 Ranking Engine
- * Improvements over 2.0:
- *  - Strict word-boundary regexes (fixes false boosts like "сцены" -> "цены", "контракт" -> "рак")
- *  - Per-tab contextual topic weights (wallet no longer overrides tech inside TECH)
- *  - Faster decay curve so stale items do not linger above fresh news
- *  - Soft penalty for already-read items (when hideRead is off)
- *  - Source publication-rate normalization (high-volume feeds don't drown rarer sources)
+ * NEWS AI v4.6 — Hot Score 3.1 Ranking Engine
+ * Improvements over 3.0:
+ *  - Personal Watchlist boost (x1.35)
+ *  - Continuous smooth time decay (no discontinuous isHot step)
+ *  - Strict word-boundary regexes & per-tab contextual topic weights
  */
 'use strict';
 
@@ -43,6 +41,29 @@ function computeSourceCounts(items) {
     if (src) counts[src] = (counts[src] || 0) + 1;
   }
   return counts;
+}
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesWatchlist(it, list) {
+  var terms = Array.isArray(list)
+    ? list
+    : (typeof state !== 'undefined' && state && Array.isArray(state.watchlist) ? state.watchlist : []);
+  if (!terms.length || !it) return false;
+  var text = ((it.titleRu || it.title || '') + ' ' + (it.descRu || it.desc || '')).toLowerCase();
+  if (!text) return false;
+  for (var i = 0; i < terms.length; i++) {
+    var t = String(terms[i] || '').trim().toLowerCase();
+    if (!t) continue;
+    if (t.length <= 3) {
+      if (buildWordBoundaryRegex(escapeRegExp(t)).test(text)) return true;
+    } else if (text.indexOf(t) >= 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function hotScore(it, catContext, sourceCounts) {
@@ -83,17 +104,22 @@ function hotScore(it, catContext, sourceCounts) {
   if (it.img) mediaMul *= 1.12;
   if (it.desc && it.desc.length > 50) mediaMul *= 1.06;
 
-  // 5. Soft read penalty (when hideRead is off so unread news rise naturally)
+  // 5. Personal Watchlist match bonus
+  var watchMatch = matchesWatchlist(it);
+  var watchMul = watchMatch ? 1.35 : 1.0;
+
+  // 6. Soft read penalty (when hideRead is off so unread news rise naturally)
   var readMul = 1.0;
   if (typeof isRead === 'function' && typeof state !== 'undefined' && state && !state.hideRead && isRead(it.id)) {
     readMul = 0.55;
   }
 
-  // 6. Smooth, strictly monotonic time decay (same base so hot/clustered stories NEVER score below plain ones)
-  var isHot = clusterMul > 1.5 || topicMul > 1.30;
-  var decay = isHot ? Math.pow(hrs + 1.0, 0.98) : Math.pow(hrs + 1.0, 1.30);
+  // 7. Continuous smooth time decay (no discontinuous step)
+  var boostStrength = Math.min(1, Math.max(0, (clusterMul - 1) * 0.45 + (topicMul - 1) * 0.9 + (watchMatch ? 0.35 : 0)));
+  var decayExp = 1.30 - 0.32 * boostStrength;
+  var decay = Math.pow(hrs + 1.0, decayExp);
 
-  return (weight * rateNorm * clusterMul * topicMul * mediaMul * readMul / decay) * 100;
+  return (weight * rateNorm * clusterMul * topicMul * watchMul * mediaMul * readMul / decay) * 100;
 }
 
 function rankAndDiversify(items, catContext) {
