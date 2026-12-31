@@ -1,23 +1,21 @@
 'use strict';
 
-const APP_VERSION = '4.6.0';
+const APP_VERSION = '4.7.0';
 const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.6.0',
-  './js/core.js?v=4.6.0',
-  './js/storage.js?v=4.6.0',
-  './js/ranking.js?v=4.6.0',
-  './js/ui.js?v=4.6.0',
-  './js/app.js?v=4.6.0',
+  './styles.css?v=4.7.0',
+  './js/theme-boot.js?v=4.7.0',
+  './js/shared-core.js?v=4.7.0',
+  './js/core.js?v=4.7.0',
+  './js/storage.js?v=4.7.0',
+  './js/ranking.js?v=4.7.0',
+  './js/ui.js?v=4.7.0',
+  './js/app.js?v=4.7.0',
   './manifest.json',
   './icons/icon.svg',
-  './icons/icon-maskable.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-192.png',
-  './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png'
 ];
 
@@ -38,6 +36,30 @@ self.addEventListener('install', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data === 'CLEAR_OFFLINE_DATA' || (event.data && event.data.type === 'CLEAR_OFFLINE_DATA')) {
+    event.waitUntil(
+      caches.open(CACHE_NAME)
+        .then((cache) => cache.keys().then((reqs) => Promise.all(
+          reqs
+            .filter((r) => {
+              try { return /\/data\/[^/]+\.json$/i.test(new URL(r.url).pathname); }
+              catch { return false; }
+            })
+            .map((r) => cache.delete(r))
+        )))
+        .then(() => {
+          if (event.ports && event.ports[0]) {
+            event.ports[0].postMessage({ ok: true });
+          }
+        })
+        .catch(() => {
+          if (event.ports && event.ports[0]) {
+            event.ports[0].postMessage({ ok: false });
+          }
+        })
+    );
   }
 });
 
@@ -177,8 +199,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin non-document static assets — Network-First with destination-aware offline fallback
-  // (NEVER return index.html for failed images, scripts, or CSS!)
+  // Same-origin versioned static assets (?v=4.7.0 or /icons/) — Cache-First for instant boot
+  const isVersionedOrIcon = url.origin === self.location.origin &&
+    (url.search === '?v=' + APP_VERSION || url.pathname.indexOf('/icons/') >= 0);
+
+  if (isVersionedOrIcon) {
+    event.respondWith(
+      matchOwnCache(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetchWithTimeout(event.request, 4000)
+          .then((response) => {
+            if (response && response.status === 200) {
+              putOwnCache(event, event.request, response);
+            }
+            return response;
+          })
+          .catch(() => {
+            if (event.request.destination === 'image') return Response.error();
+            return new Response('', { status: 503, statusText: 'Offline' });
+          });
+      })
+    );
+    return;
+  }
+
+  // Other same-origin non-versioned non-document assets (e.g. manifest.json) — exact-key match
   event.respondWith(
     fetchWithTimeout(event.request, 3500)
       .then((response) => {
@@ -187,7 +232,7 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => matchOwnCache(event.request, { ignoreSearch: true }).then((r) => {
+      .catch(() => matchOwnCache(event.request).then((r) => {
         if (r) return r;
         if (event.request.destination === 'image') return Response.error();
         return new Response('', { status: 503, statusText: 'Offline' });

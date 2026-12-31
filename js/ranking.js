@@ -1,15 +1,20 @@
 /**
- * NEWS AI v4.6 — Hot Score 3.1 Ranking Engine
- * Improvements over 3.0:
- *  - Personal Watchlist boost (x1.35)
- *  - Continuous smooth time decay (no discontinuous isHot step)
- *  - Strict word-boundary regexes & per-tab contextual topic weights
+ * NEWS AI v4.7.0 — Hot Score 3.1 Ranking Engine, Watchlist & Blocklist Matching
+ * Features:
+ *  - Personal Watchlist boost (x1.35) & Anti-Watchlist blocklist matching
+ *  - Word-start boundary matching for >=4 char terms & strict word boundary for <=3 char terms
+ *  - Schwartzian transform pre-scoring in rankAndDiversify()
+ *  - Continuous smooth time decay & per-tab contextual topic weights
  */
 'use strict';
 
 function buildWordBoundaryRegex(alts) {
   // Unicode-safe Cyrillic/Latin boundary wrapper because JS \b breaks on Cyrillic
   return new RegExp('(?:^|[^a-zа-яё0-9])(?:' + alts + ')(?:[^a-zа-яё0-9]|$)', 'i');
+}
+
+function buildWordStartRegex(alts) {
+  return new RegExp('(?:^|[^a-zа-яё0-9-])' + alts, 'i');
 }
 
 var RE_HOT_TOPICS_V3 = {
@@ -47,23 +52,40 @@ function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function matchesWatchlist(it, list) {
-  var terms = Array.isArray(list)
-    ? list
-    : (typeof state !== 'undefined' && state && Array.isArray(state.watchlist) ? state.watchlist : []);
-  if (!terms.length || !it) return false;
+function matchesTermList(it, terms) {
+  if (!Array.isArray(terms) || !terms.length || !it) return false;
   var text = ((it.titleRu || it.title || '') + ' ' + (it.descRu || it.desc || '')).toLowerCase();
   if (!text) return false;
   for (var i = 0; i < terms.length; i++) {
     var t = String(terms[i] || '').trim().toLowerCase();
     if (!t) continue;
+    var esc = escapeRegExp(t);
     if (t.length <= 3) {
-      if (buildWordBoundaryRegex(escapeRegExp(t)).test(text)) return true;
-    } else if (text.indexOf(t) >= 0) {
+      if (buildWordBoundaryRegex(esc).test(text)) return true;
+    } else if (t.length <= 5 && t.indexOf(' ') === -1) {
+      var re = /[аяоеуюыиьй]$/i.test(t)
+        ? new RegExp('(?:^|[^a-zа-яё0-9-])' + escapeRegExp(t.slice(0, -1)) + '(?:[аяоеуюыиьй](?:м|ми|х|го|му|ю|й)?)?(?:[^a-zа-яё0-9-]|$)', 'i')
+        : new RegExp('(?:^|[^a-zа-яё0-9-])' + esc + '(?:а|я|у|ю|е|и|ы|о|й|ов|ев|ей|ам|ям|ами|ями|ах|ях|ом|ем|ём|ой|ою|ею|s|es|ed|ing)?(?:[^a-zа-яё0-9-]|$)', 'i');
+      if (re.test(text)) return true;
+    } else if (buildWordStartRegex(esc).test(text)) {
       return true;
     }
   }
   return false;
+}
+
+function matchesWatchlist(it, list) {
+  var terms = Array.isArray(list)
+    ? list
+    : (typeof state !== 'undefined' && state && Array.isArray(state.watchlist) ? state.watchlist : []);
+  return matchesTermList(it, terms);
+}
+
+function matchesBlocklist(it, list) {
+  var terms = Array.isArray(list)
+    ? list
+    : (typeof state !== 'undefined' && state && Array.isArray(state.blocklist) ? state.blocklist : []);
+  return matchesTermList(it, terms);
 }
 
 function hotScore(it, catContext, sourceCounts) {
@@ -99,9 +121,9 @@ function hotScore(it, catContext, sourceCounts) {
     rateNorm = 1 / (1 + 0.06 * (sourceCounts[it.src] - 8));
   }
 
-  // 4. Media & substance bonus
+  // 4. Media & substance bonus (lowered img bonus from 1.12 to 1.04)
   var mediaMul = 1.0;
-  if (it.img) mediaMul *= 1.12;
+  if (it.img) mediaMul *= 1.04;
   if (it.desc && it.desc.length > 50) mediaMul *= 1.06;
 
   // 5. Personal Watchlist match bonus
@@ -125,12 +147,18 @@ function hotScore(it, catContext, sourceCounts) {
 function rankAndDiversify(items, catContext) {
   if (!Array.isArray(items) || !items.length) return [];
   var sourceCounts = computeSourceCounts(items);
-  var sorted = items.slice().sort(function(a, b) {
-    return hotScore(b, catContext, sourceCounts) - hotScore(a, catContext, sourceCounts);
+
+  // Schwartzian transform: compute hotScore once per item
+  var wrapped = new Array(items.length);
+  for (var i = 0; i < items.length; i++) {
+    wrapped[i] = { it: items[i], score: hotScore(items[i], catContext, sourceCounts) };
+  }
+  wrapped.sort(function(a, b) {
+    return b.score - a.score;
   });
 
   // Enforce max 2 consecutive articles from the same publisher
-  var pool = sorted.slice();
+  var pool = wrapped;
   var div = [];
   while (pool.length > 0) {
     var n = div.length;
@@ -139,10 +167,10 @@ function rankAndDiversify(items, catContext) {
     var pick = 0;
     if (p1 && p1 === p2) {
       for (var m = 0; m < pool.length; m++) {
-        if (pool[m].src !== p1) { pick = m; break; }
+        if (pool[m].it.src !== p1) { pick = m; break; }
       }
     }
-    div.push(pool.splice(pick, 1)[0]);
+    div.push(pool.splice(pick, 1)[0].it);
   }
   return div;
 }

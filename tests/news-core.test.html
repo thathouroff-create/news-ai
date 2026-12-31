@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>News AI v4.6.0 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
+  <title>News AI v4.7.0 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
 </head>
 <body>
   <iframe id="appFrame" src="../index.html" style="width:375px;height:812px;border:none;"></iframe>
@@ -388,8 +388,8 @@
             lang: 'ru'
           };
           var factsRu = win.extractThreeFacts(dupFactsItem, 'ru');
-          assertEq('AC-4 extractThreeFacts produces 3 facts', factsRu.length, 3);
-          assert('AC-4 Fact 2 does not duplicate title', factsRu[1].text.indexOf('ЦБ РФ повысил') === -1 && factsRu[1].text.indexOf('25 октября') >= 0, factsRu[1].text);
+          assertEq('AC-4 extractThreeFacts produces 2 distinct facts without duplicating title', factsRu.length, 2);
+          assert('AC-4 Fact 1 does not duplicate title', factsRu[0].text.indexOf('ЦБ РФ повысил') === -1 && factsRu[0].text.indexOf('25 октября') >= 0, factsRu[0].text);
           var allFactsStr = factsRu.map(function (x) { return x.text; }).join(' ');
           assert('AC-4 extractThreeFacts omits canned filler', !/Подробности уточняются|Материал обновляется|Читайте также/i.test(allFactsStr), allFactsStr);
 
@@ -411,9 +411,9 @@
             lang: 'en'
           };
           var factsEn = win.extractThreeFacts(bilingualItem, 'en');
-          assert('AC-4 extractThreeFacts(it, en) outputs English facts', factsEn.length === 3 && /NASA launches/i.test(factsEn[0].text) && /450 million/i.test(factsEn[1].text));
+          assert('AC-4 extractThreeFacts(it, en) outputs English facts', factsEn.length === 2 && /450 million/i.test(factsEn[0].text) && /exoplanets/i.test(factsEn[1].text));
           var factsBilingRu = win.extractThreeFacts(bilingualItem, 'ru');
-          assert('AC-4 extractThreeFacts(it, ru) outputs Russian facts', factsBilingRu.length === 3 && /NASA запустило/i.test(factsBilingRu[0].text));
+          assert('AC-4 extractThreeFacts(it, ru) outputs Russian facts', factsBilingRu.length === 2 && /450 млн/i.test(factsBilingRu[0].text) && /экзопланет/i.test(factsBilingRu[1].text));
 
           var brands = [
             'NASA показало новые снимки Марса',
@@ -439,7 +439,7 @@
           };
           var factsEll = win.extractThreeFacts(ellipsisItem, 'ru');
           assert('AC-4 regression: extractThreeFacts keeps desc ending with … separated from fullText',
-            factsEll.length === 3 && factsEll[1].text.indexOf('550 км') >= 0 && factsEll[1].text.indexOf('инженеров') === -1 && factsEll[2].text.indexOf('инженеров') >= 0,
+            factsEll.length === 2 && factsEll[0].text.indexOf('550 км') >= 0 && factsEll[0].text.indexOf('инженеров') === -1 && factsEll[1].text.indexOf('инженеров') >= 0,
             JSON.stringify(factsEll));
 
           // --- AC-5: renderTopDigest 24h priority, contextual heading, toggleDedupDigest ---
@@ -523,7 +523,7 @@
           win.removeWatchlistTerm('SpaceX');
 
           // --- AC-7 (sync part): schema, in-place toggleBm, deferred pendingReadRerender, NaN rates ---
-          assertEq('AC-7 FEED_CACHE_SCHEMA === 4.6.0', win.FEED_CACHE_SCHEMA, '4.6.0');
+          assertEq('v4.7 AC-6 FEED_CACHE_SCHEMA === 4.7.0', win.FEED_CACHE_SCHEMA, '4.7.0');
 
           win.state.items = fixtureItems.slice();
           win.state.bookmarks = [];
@@ -576,15 +576,15 @@
           var origFetch = win.fetch.bind(win);
 
           function testJsLookbehindAndNoTts() {
-            var jsUrls = ['../js/core.js', '../js/storage.js', '../js/ranking.js', '../js/ui.js', '../js/app.js'];
+            var jsUrls = ['../js/theme-boot.js', '../js/shared-core.js', '../js/core.js', '../js/storage.js', '../js/ranking.js', '../js/ui.js', '../js/app.js'];
             return Promise.all(jsUrls.map(function (u) {
               return origFetch(u).then(function (r) { return r.text(); }).then(function (txt) { return { url: u, txt: txt }; });
             })).then(function (files) {
               for (var fi = 0; fi < files.length; fi++) {
                 var hasLookbehind = /\(\?<[=!]/.test(files[fi].txt);
-                assertEq('AC-3 zero RegExp lookbehind in ' + files[fi].url, hasLookbehind, false);
+                assertEq('v4.7 AC-8 zero RegExp lookbehind in ' + files[fi].url, hasLookbehind, false);
                 var hasTts = /speechSynthesis|SpeechSynthesisUtterance/i.test(files[fi].txt);
-                assertEq('AC-7 zero speechSynthesis/TTS in ' + files[fi].url, hasTts, false);
+                assertEq('v4.7 AC-8 zero speechSynthesis/TTS in ' + files[fi].url, hasTts, false);
               }
             });
           }
@@ -762,10 +762,26 @@
               var cspMatch = htmlTxt.match(/img-src\s+([^;]+)/i);
               assert('AC-7 index.html CSP img-src omits bare http:', Boolean(cspMatch) && !/\bhttp:/i.test(cspMatch[1]));
               assert('AC-7 index.html includes meta referrer no-referrer', /<meta\s+name="referrer"\s+content="no-referrer"/i.test(htmlTxt));
-              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.6\.0"[^>]*defer/i.test(htmlTxt));
+              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.7\.0"[^>]*defer/i.test(htmlTxt));
               assert('AC-7 index.html links apple-touch-icon.png', /apple-touch-icon\.png/.test(htmlTxt));
               assertEq('AC-7 zero speechSynthesis in index.html & sw.js', /speechSynthesis/i.test(htmlTxt) || /speechSynthesis/i.test(swTxt), false);
-              assert('AC-7 sw.js APP_VERSION is 4.6.0', /APP_VERSION\s*=\s*['"]4\.6\.0['"]/.test(swTxt));
+              assert('AC-7 sw.js APP_VERSION is 4.7.0', /APP_VERSION\s*=\s*['"]4\.7\.0['"]/.test(swTxt));
+
+              // v4.7.0 AC-6 PWA & Zero-FOUC & SVG filter
+              assertEq('v4.7 AC-6 manifest.json start_url === ./', manifest.start_url, './');
+              assert('v4.7 AC-6 sw.js handles CLEAR_OFFLINE_DATA', /CLEAR_OFFLINE_DATA/.test(swTxt));
+              assertEq('v4.7 AC-3 zero <link rel="preconnect"> in index.html', /<link[^>]+rel=["']preconnect["']/i.test(htmlTxt), false);
+              var headMatch = htmlTxt.match(/<head>([\s\S]*?)<\/head>/i);
+              var headHtml = headMatch ? headMatch[1] : '';
+              var tbIdx = headHtml.indexOf('js/theme-boot.js');
+              var cssIdx = headHtml.indexOf('styles.css');
+              assert('v4.7 AC-6 js/theme-boot.js loaded in <head> before styles.css', tbIdx >= 0 && cssIdx > tbIdx);
+              assertEq('v4.7 AC-8 zero inline style= or on*= in index.html', /<[a-z][^>]*\s(?:style|on[a-z]+)=/i.test(htmlTxt), false);
+
+              return origFetch('../icons/icon.svg').then(function (r) { return r.text(); }).then(function (svgTxt) {
+                assert('v4.7 AC-6 icons/icon.svg uses <feGaussianBlur> and omits filter="blur(30px)"',
+                  /<feGaussianBlur\b/.test(svgTxt) && svgTxt.indexOf('filter="blur(30px)"') === -1);
+              });
 
               // AC-8 fetch-feeds.js parity
               assert('AC-8 fetch-feeds.js includes РИА Новости & ПРАЙМ', feedsTxt.indexOf('РИА Новости') >= 0 && feedsTxt.indexOf('ПРАЙМ') >= 0);
@@ -774,34 +790,463 @@
             });
           }
 
+          // ══════════════════════════════════════════════════════════════════
+          // v4.7.0 ADVERSARIAL BLACK-BOX TESTS (AC-1 .. AC-8)
+          // ══════════════════════════════════════════════════════════════════
+          function testV47SyncAc3ToAc7() {
+            // AC-3: Security & Validation
+            assertEq('v4.7 AC-3 DOM has zero link[rel="preconnect"]', doc.querySelectorAll('link[rel="preconnect"]').length, 0);
+            assertEq('v4.7 AC-3 safeImgUrl blocks external http://', win.safeImgUrl('http://evil.example/a.jpg'), '#');
+            assertEq('v4.7 AC-3 safeImgUrl blocks javascript:', win.safeImgUrl('javascript:alert(1)'), '#');
+            assertEq('v4.7 AC-3 safeImgUrl blocks data:', win.safeImgUrl('data:image/png;base64,AAAA'), '#');
+            assertEq('v4.7 AC-3 safeImgUrl allows https://', win.safeImgUrl('https://cdn.example/img.jpg'), 'https://cdn.example/img.jpg');
+            assertEq('v4.7 AC-3 safeImgUrl allows same-origin localhost/127.0.0.1', win.safeImgUrl(win.location.origin + '/icons/icon-192.png'), win.location.origin + '/icons/icon-192.png');
+
+            var prevHist = win.state.ratesHistory;
+            win.state.ratesHistory = { dates: ['01.01', '02.01'], usd: [90, 91], eur: [98, 99], cny: [12, 12.1] };
+            var ratesMalformedThrew = false;
+            try {
+              win.applySnapshotRates({
+                current: { USD: { value: 92.5, prev: 92.0 }, EUR: { value: 100.1, prev: 99.8 } },
+                history7d: { dates: ['03.01', '04.01'], usd: [90, NaN], eur: ['bad', 100], cny: null }
+              });
+            } catch (eHist) {
+              ratesMalformedThrew = true;
+            }
+            assert('v4.7 AC-3 applySnapshotRates survives malformed/NaN history7d without overwriting valid history',
+              !ratesMalformedThrew && win.state.ratesHistory && win.state.ratesHistory.usd[1] === 91);
+            win.state.ratesHistory = prevHist;
+
+            // loadFeedCache normalizes non-string desc/src & unsafe http img without crashing renderFeed()
+            win.localStorage.setItem('fc_TEST_CORRUPT', JSON.stringify({
+              v: win.FEED_CACHE_SCHEMA,
+              ts: Date.now(),
+              snapshotTs: Date.now(),
+              items: [{ id: 'bad1', title: 'Событие с невалидными полями', desc: 12345, src: null, link: 'https://rbc.ru/1', img: 'http://evil.example/a.jpg', date: 'bad', w: NaN }]
+            }));
+            var normCache = win.loadFeedCache('fc_TEST_CORRUPT');
+            win.localStorage.removeItem('fc_TEST_CORRUPT');
+            assert('v4.7 AC-3 loadFeedCache normalizes non-string desc/src & strips unsafe http img',
+              Boolean(normCache && normCache.items.length === 1 && normCache.items[0].desc === '' && normCache.items[0].src === 'Источник' && !normCache.items[0].img));
+            var renderThrew = false;
+            try {
+              win.state.items = normCache ? normCache.items : [];
+              win.state.sort = 'hot';
+              win.state.query = '';
+              win.renderFeed();
+            } catch (eRend) {
+              renderThrew = true;
+            }
+            assert('v4.7 AC-3 renderFeed renders normalized cache item without throwing', !renderThrew && Boolean(doc.getElementById('card-bad1')));
+
+            // Geolocation coordinates rounded to 2 decimals
+            var geoDesc = Object.getOwnPropertyDescriptor(win.navigator, 'geolocation');
+            var capturedGeoUrl = '';
+            win.fetch = function (url) {
+              var u = String(url);
+              if (u.indexOf('api.open-meteo.com') >= 0) {
+                capturedGeoUrl = u;
+                return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
+              }
+              return origFetch.apply(win, arguments);
+            };
+            try {
+              Object.defineProperty(win.navigator, 'geolocation', {
+                configurable: true,
+                value: {
+                  getCurrentPosition: function (okCb) {
+                    okCb({ coords: { latitude: 55.755831, longitude: 37.617635 } });
+                  }
+                }
+              });
+              win.loadWeather(true);
+            } finally {
+              win.fetch = origFetch;
+              if (geoDesc) Object.defineProperty(win.navigator, 'geolocation', geoDesc);
+              else delete win.navigator.geolocation;
+            }
+            assert('v4.7 AC-3 geolocation coordinates rounded to 2 decimals',
+              capturedGeoUrl.indexOf('latitude=55.76') >= 0 && capturedGeoUrl.indexOf('longitude=37.62') >= 0,
+              capturedGeoUrl);
+
+            // AC-4: Architecture & State
+            // PTR while #reader-modal is open does NOT increment state.loadSeq
+            win.state.items = fixtureItems.slice();
+            win.state.sort = 'hot';
+            win.renderFeed();
+            win.openReaderModal('t1', ['t1', 't2']);
+            var seqBeforePtr = win.state.loadSeq;
+            var tsEv = new win.Event('touchstart'); tsEv.touches = [{ clientY: 10 }];
+            var tmEv = new win.Event('touchmove'); tmEv.touches = [{ clientY: 130 }];
+            var teEv = new win.Event('touchend'); teEv.changedTouches = [{ clientY: 130 }];
+            win.dispatchEvent(tsEv);
+            win.dispatchEvent(tmEv);
+            win.dispatchEvent(teEv);
+            assertEq('v4.7 AC-4 PTR ignored while #reader-modal is open (loadSeq unchanged)', win.state.loadSeq, seqBeforePtr);
+
+            // Reader swipe ignores multitouch (touches.length > 1)
+            var modalReaderEl = doc.querySelector('#reader-modal .modal-reader');
+            var rMultiTs = new win.Event('touchstart'); rMultiTs.touches = [{ clientX: 240, clientY: 200 }, { clientX: 260, clientY: 200 }];
+            var rMultiTe = new win.Event('touchend'); rMultiTe.changedTouches = [{ clientX: 40, clientY: 200 }]; rMultiTe.touches = [];
+            modalReaderEl.dispatchEvent(rMultiTs);
+            modalReaderEl.dispatchEvent(rMultiTe);
+            assertEq('v4.7 AC-4 reader swipe ignores multitouch (stays on t1)', win.state.readerItemId, 't1');
+
+            // Single-touch left swipe navigates forward to t2
+            var rSingleTs = new win.Event('touchstart'); rSingleTs.touches = [{ clientX: 240, clientY: 200 }];
+            var rSingleTe = new win.Event('touchend'); rSingleTe.changedTouches = [{ clientX: 100, clientY: 200 }]; rSingleTe.touches = [];
+            modalReaderEl.dispatchEvent(rSingleTs);
+            modalReaderEl.dispatchEvent(rSingleTe);
+            assertEq('v4.7 AC-4 reader single-touch swipe advances to t2', win.state.readerItemId, 't2');
+            win.closeAllModals();
+
+            // tabScrolls ${cat}:${sort} isolation across ALL -> bookmarks -> TECH
+            win.state.tabScrolls = {};
+            win.state.cat = 'ALL';
+            win.state.sort = 'hot';
+            win.state.globalSearchActive = false;
+            win.setSortMode('bookmarks');
+            assertEq('v4.7 AC-4 bookmarks scroll key isolated from ALL:hot', win.getCurrentScrollKey(), 'ALL:bookmarks');
+            win.state.tabScrolls['ALL:hot'] = 320;
+            win.state.tabScrolls['TECH:hot'] = 140;
+            win.setSortMode('hot', true);
+            win.state.cat = 'TECH';
+            assert('v4.7 AC-4 tabScrolls preserves ALL:hot and TECH:hot independently',
+              win.state.tabScrolls['ALL:hot'] === 320 && win.state.tabScrolls['TECH:hot'] === 140 && win.getCurrentScrollKey() === 'TECH:hot');
+
+            // #all hash route switches to ALL
+            win.fetch = function (url) {
+              if (/\.\/data\/[A-Z]+\.json/.test(String(url))) {
+                return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ version: '4.7', ts: Date.now(), items: fixtureItems }); } });
+              }
+              return origFetch.apply(win, arguments);
+            };
+            win.location.hash = '#all';
+            var hashHandled = win.applyHashRoute(false);
+            win.fetch = origFetch;
+            assert('v4.7 AC-4 #all hash route switches to ALL', hashHandled === true && win.state.cat === 'ALL');
+            win.history.replaceState(null, '', win.location.pathname + win.location.search);
+
+            // sanitizeBookmarkEntry preserves clusterItems, clusterCount, alsoSources, vpnHint
+            var bmSan = win.sanitizeBookmarkEntry({
+              id: 'bm_cl1',
+              title: 'Кластерная новость',
+              link: 'https://rbc.ru/cl1',
+              src: 'РБК',
+              date: now,
+              vpnHint: true,
+              clusterCount: 3,
+              alsoSources: ['Ведомости', 'ТАСС'],
+              clusterItems: [
+                { src: 'РБК', title: 'Первая версия', date: now - 60000, link: 'https://rbc.ru/cl1' },
+                { src: 'ТАСС', title: 'Вторая версия', date: now, link: 'javascript:alert(1)' }
+              ]
+            });
+            assert('v4.7 AC-4 sanitizeBookmarkEntry preserves clusterItems, clusterCount, alsoSources, vpnHint & sanitizes links',
+              Boolean(bmSan && bmSan.vpnHint === true && bmSan.clusterCount === 3 &&
+                Array.isArray(bmSan.alsoSources) && bmSan.alsoSources.length === 2 &&
+                Array.isArray(bmSan.clusterItems) && bmSan.clusterItems.length === 2 &&
+                bmSan.clusterItems[1].link === '#'));
+
+            // AC-5: Algorithms & Perf
+            // extractThreeFacts does NOT duplicate title in Fact 1 when distinct sentence exists
+            var distinctFactItem = {
+              id: 'ef1',
+              title: 'Компания анонсировала новое устройство',
+              desc: 'Презентация прошла в Москве при участии ведущих инженеров отрасли. Объем предзаказов превысил 450 млн рублей за первые сутки продаж.',
+              lang: 'ru'
+            };
+            var efRes1 = win.extractThreeFacts(distinctFactItem, 'ru');
+            assert('v4.7 AC-5 extractThreeFacts Fact 1 uses distinct desc sentence instead of duplicating title',
+              efRes1.length >= 2 && efRes1[0].text.indexOf('Презентация прошла') >= 0 && efRes1[0].text.indexOf('Компания анонсировала') === -1,
+              JSON.stringify(efRes1));
+            assert('v4.7 AC-5 extractThreeFacts matches Cyrillic 450 млн in Fact 2',
+              efRes1.length >= 2 && efRes1[1].text.indexOf('450 млн') >= 0,
+              JSON.stringify(efRes1));
+
+            // extractThreeFacts matches Cyrillic '21 процент' (singular)
+            var pctItem = {
+              id: 'ef2',
+              title: 'ЦБ обновил прогноз по рынку',
+              desc: 'Регулятор представил новый макроэкономический обзор для участников рынка. Аналитики отмечают сдержанную реакцию инвесторов на публикацию отчета. Рост показателя составил 21 процент за отчетный период.',
+              lang: 'ru'
+            };
+            var efPct = win.extractThreeFacts(pctItem, 'ru');
+            assert('v4.7 AC-5 extractThreeFacts matches Cyrillic 21 процент in Fact 2',
+              efPct.length >= 2 && efPct[1].text.indexOf('21 процент') >= 0,
+              JSON.stringify(efPct));
+
+            // splitSentences keeps 'им. И. И. Мечникова' together
+            var mechSents = win.splitSentences('В институте им. И. И. Мечникова разработали новую вакцину. Испытания завершены успешно.');
+            assert('v4.7 AC-5 splitSentences keeps им. И. И. Мечникова together',
+              mechSents.length === 2 && mechSents[0].indexOf('им. И. И. Мечникова') >= 0,
+              JSON.stringify(mechSents));
+
+            // matchesWatchlist & matchesBlocklist word-boundary checks for 'банк'
+            assertEq('v4.7 AC-5 matchesWatchlist matches "банк" in "Банк России"',
+              win.matchesWatchlist({ title: 'Банк России опубликовал отчет', desc: '' }, ['банк']), true);
+            assertEq('v4.7 AC-5 matchesWatchlist matches "банк" in "банки"',
+              win.matchesWatchlist({ title: 'Крупнейшие банки снизили ставки', desc: '' }, ['банк']), true);
+            assertEq('v4.7 AC-5 matchesWatchlist does NOT match "банк" in "ва-банк"',
+              win.matchesWatchlist({ title: 'Игрок пошел ва-банк в финале', desc: '' }, ['банк']), false);
+            assertEq('v4.7 AC-5 matchesWatchlist does NOT match "банк" in "банкет"',
+              win.matchesWatchlist({ title: 'В городе организовали праздничный банкет', desc: '' }, ['банк']), false);
+
+            assertEq('v4.7 AC-5 matchesBlocklist matches "банк" in "Банк России"',
+              win.matchesBlocklist({ title: 'Банк России опубликовал отчет', desc: '' }, ['банк']), true);
+            assertEq('v4.7 AC-5 matchesBlocklist matches "банк" in "банки"',
+              win.matchesBlocklist({ title: 'Крупнейшие банки снизили ставки', desc: '' }, ['банк']), true);
+            assertEq('v4.7 AC-5 matchesBlocklist does NOT match "банк" in "ва-банк"',
+              win.matchesBlocklist({ title: 'Игрок пошел ва-банк в финале', desc: '' }, ['банк']), false);
+            assertEq('v4.7 AC-5 matchesBlocklist does NOT match "банк" in "банкет"',
+              win.matchesBlocklist({ title: 'В городе организовали праздничный банкет', desc: '' }, ['банк']), false);
+
+            // Incremental #btn-load-more appends new cards without recreating existing .news-card DOM nodes
+            var incItems = [];
+            for (var ii = 0; ii < 26; ii++) {
+              incItems.push({ id: 'inc' + ii, title: 'Карточка ' + ii, desc: 'Текст ' + ii, link: 'https://rbc.ru/inc' + ii, src: 'РБК', lang: 'ru', w: 1.0, date: now - ii * 60000 });
+            }
+            win.state.items = incItems;
+            win.state.sort = 'latest';
+            win.state.query = '';
+            win.state.globalSearchActive = false;
+            win.state.dedupDigest = false;
+            win.state.renderLimit = 20;
+            win.renderFeed();
+            var existingCard0 = doc.getElementById('card-inc0');
+            doc.getElementById('btn-load-more').click();
+            assert('v4.7 AC-5 #btn-load-more incrementally appends 6 cards without recreating existing DOM nodes',
+              doc.querySelectorAll('.news-card').length === 26 && doc.getElementById('card-inc0') === existingCard0);
+
+            // AC-7 Features: #reader-perspectives, blocklist XSS + Bookmarks preservation, tab order, dedupDigest default
+            win.state.items = fixtureItems.slice();
+            win.state.sort = 'hot';
+            win.renderFeed();
+            win.openReaderModal('t1', ['t1', 't2']);
+            var perspBox = doc.getElementById('reader-perspectives');
+            assert('v4.7 AC-7 #reader-perspectives renders for clusterItems.length >= 2',
+              Boolean(perspBox && !perspBox.classList.contains('is-hidden') && perspBox.querySelectorAll('.perspective-card').length >= 2));
+            win.navigateReader(1); // t2 has no clusterItems
+            assert('v4.7 AC-7 #reader-perspectives hides for single-source article',
+              Boolean(perspBox && perspBox.classList.contains('is-hidden')));
+            win.closeAllModals();
+
+            // Blocklist filters feed (not Bookmarks) with XSS neutralization
+            win.state.blocklist = [];
+            win.localStorage.setItem('news_blocklist', '[]');
+            win.state.bookmarks = [fixtureItems[1]]; // t2: "Новый процессор вышел на рынок"
+            assertEq('v4.7 AC-7 addBlocklistTerm neutralizes XSS payload', win.addBlocklistTerm('"><img src=x onerror=alert(1)>процессор'), true);
+            assertEq('v4.7 AC-7 #blocklist-chips contains 0 injected <img> nodes', doc.querySelectorAll('#blocklist-chips img').length, 0);
+            win.removeBlocklistTerm(win.state.blocklist[0]);
+            win.addBlocklistTerm('процессор');
+            assert('v4.7 AC-7 blocklist hides matching card in live feed', !doc.getElementById('card-t2'));
+            win.setSortMode('bookmarks');
+            assert('v4.7 AC-7 blocklist does NOT hide bookmarked card in Bookmarks tab', Boolean(doc.getElementById('card-t2')));
+            win.setSortMode('hot');
+            win.removeBlocklistTerm('процессор');
+            assert('v4.7 AC-7 removeBlocklistTerm restores card in live feed', Boolean(doc.getElementById('card-t2')));
+
+            // moveTabOrder / resetTabOrder
+            win.resetTabOrder();
+            assertEq('v4.7 AC-7 moveTabOrder moves WORLD to index 0', win.moveTabOrder('WORLD', -1), true);
+            assertEq('v4.7 AC-7 #tabs-grid first button becomes WORLD', doc.querySelector('#tabs-grid .tab').getAttribute('data-cat'), 'WORLD');
+            win.resetTabOrder();
+            assertEq('v4.7 AC-7 resetTabOrder restores ALL to index 0', doc.querySelector('#tabs-grid .tab').getAttribute('data-cat'), 'ALL');
+
+            // dedupDigest defaults to true
+            win.localStorage.removeItem('news_dedup_digest');
+            assertEq('v4.7 AC-7 loadDedupDigest defaults to true', win.loadDedupDigest(), true);
+          }
+
+          function testV47OfflinePackAndBriefing() {
+            var cats = win.CATEGORIES || ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+            for (var ci = 0; ci < cats.length; ci++) {
+              win.localStorage.removeItem('fc_' + cats[ci]);
+            }
+            win.localStorage.removeItem('news_offline_pack_meta');
+
+            win.fetch = function (url) {
+              var u = String(url);
+              if (u.indexOf('./data/meta.json') >= 0) {
+                return Promise.resolve({
+                  ok: true,
+                  json: function () {
+                    return Promise.resolve({ version: '4.7', ts: Date.now(), categories: cats, rates: { current: { USD: { value: 92.1, prev: 91.5 }, EUR: { value: 100.2, prev: 99.9 } } } });
+                  }
+                });
+              }
+              var m = u.match(/\.\/data\/([A-Z]+)\.json/);
+              if (m) {
+                var c = m[1];
+                return Promise.resolve({
+                  ok: true,
+                  json: function () {
+                    return Promise.resolve({
+                      version: '4.7',
+                      cat: c,
+                      ts: Date.now(),
+                      items: [{
+                        id: 'op_' + c,
+                        title: 'Офлайн новость рубрики ' + c,
+                        desc: 'Подробное описание материала для рубрики ' + c + ' и его ключевые цифры.',
+                        link: 'https://rbc.ru/offline/' + c,
+                        src: 'РБК',
+                        lang: 'ru',
+                        w: 1.3,
+                        date: now
+                      }]
+                    });
+                  }
+                });
+              }
+              return origFetch.apply(win, arguments);
+            };
+
+            return win.downloadOfflinePack().then(function (okDl) {
+              win.fetch = origFetch;
+              assertEq('v4.7 AC-1 downloadOfflinePack resolves true', okDl, true);
+              var allCachedOk = true;
+              for (var i = 0; i < cats.length; i++) {
+                if (!win.localStorage.getItem('fc_' + cats[i])) allCachedOk = false;
+              }
+              assert('v4.7 AC-1 downloadOfflinePack populates fc_<CAT> for all 8 categories', allCachedOk);
+              assert('v4.7 AC-1 downloadOfflinePack populates news_offline_pack_meta', Boolean(win.localStorage.getItem('news_offline_pack_meta')));
+              var packStatus = doc.getElementById('offline-pack-status').textContent;
+              assert('v4.7 AC-1 #offline-pack-status shows downloaded count (8 articles, 8 cats)',
+                packStatus.indexOf('Скачано: 8') >= 0 && packStatus.indexOf('8 рубрик') >= 0, packStatus);
+
+              // Test AC-7 Briefing Modal across all 8 cached categories
+              win.openBriefingModal();
+              return new Promise(function (resolve) {
+                setTimeout(function () {
+                  var bModal = doc.getElementById('briefing-modal');
+                  var bCounter = doc.getElementById('briefing-counter');
+                  var bProg = doc.getElementById('briefing-progress');
+                  assert('v4.7 AC-7 openBriefingModal opens #briefing-modal across 8 categories',
+                    Boolean(bModal && bModal.classList.contains('open') && bCounter.textContent === '1 / 8' && bProg.max === 8 && bProg.value === 1),
+                    'open=' + (bModal && bModal.classList.contains('open')) + ' counter=' + (bCounter && bCounter.textContent));
+                  win.navigateBriefing(1);
+                  assert('v4.7 AC-7 navigateBriefing(1) advances to 2 / 8',
+                    bCounter.textContent === '2 / 8' && bProg.value === 2,
+                    'counter=' + (bCounter && bCounter.textContent));
+                  win.closeAllModals();
+                  resolve();
+                }, 60);
+              });
+            }).then(function () {
+              // Seed user data that MUST survive clearOfflinePack()
+              win.localStorage.setItem('news_bm', JSON.stringify([{ id: 'keep_bm', title: 'Закладка', link: 'https://rbc.ru/keep' }]));
+              win.setTheme('indigo');
+              win.addWatchlistTerm('космос');
+              win.addBlocklistTerm('спойлер');
+
+              return win.clearOfflinePack().then(function (okClr) {
+                assertEq('v4.7 AC-1 clearOfflinePack resolves true', okClr, true);
+                var anyFcLeft = false;
+                for (var i = 0; i < cats.length; i++) {
+                  if (win.localStorage.getItem('fc_' + cats[i]) !== null) anyFcLeft = true;
+                }
+                assertEq('v4.7 AC-1 clearOfflinePack removes all fc_* keys', anyFcLeft, false);
+                assertEq('v4.7 AC-1 clearOfflinePack removes news_offline_pack_meta', win.localStorage.getItem('news_offline_pack_meta'), null);
+                var clrStatus = doc.getElementById('offline-pack-status').textContent;
+                assert('v4.7 AC-1 #offline-pack-status shows 0 after clearOfflinePack', clrStatus.indexOf('0') >= 0, clrStatus);
+                assert('v4.7 AC-1 clearOfflinePack preserves news_bm, news_theme, news_watchlist, news_blocklist',
+                  Boolean(win.localStorage.getItem('news_bm')) &&
+                  win.localStorage.getItem('news_theme') === 'indigo' &&
+                  Boolean(win.localStorage.getItem('news_watchlist')) &&
+                  Boolean(win.localStorage.getItem('news_blocklist')));
+
+                // Verify CacheStorage /data/*.json entries removed
+                var cacheCheck = (win.caches && win.caches.keys)
+                  ? win.caches.keys().then(function (names) {
+                      return Promise.all(names.filter(function (n) { return n.indexOf('news-ai-') === 0; }).map(function (n) {
+                        return win.caches.open(n).then(function (c) { return c.keys(); }).then(function (reqs) {
+                          return reqs.filter(function (req) { return /\/data\/[^/]+\.json$/i.test(req.url); }).length;
+                        });
+                      }));
+                    }).then(function (counts) {
+                      var left = counts.reduce(function (a, b) { return a + b; }, 0);
+                      assertEq('v4.7 AC-1 CacheStorage has 0 /data/*.json entries after clearOfflinePack', left, 0);
+                    })
+                  : Promise.resolve();
+
+                return cacheCheck.then(function () {
+                  // Offline guard on downloadOfflinePack when navigator.onLine === false
+                  var onlineDesc = Object.getOwnPropertyDescriptor(win.navigator, 'onLine');
+                  var fetchCalledOffline = false;
+                  win.fetch = function () { fetchCalledOffline = true; return origFetch.apply(win, arguments); };
+                  try {
+                    Object.defineProperty(win.navigator, 'onLine', { configurable: true, get: function () { return false; } });
+                    return win.downloadOfflinePack().then(function (offlineRes) {
+                      win.fetch = origFetch;
+                      if (onlineDesc) Object.defineProperty(win.navigator, 'onLine', onlineDesc);
+                      else delete win.navigator.onLine;
+                      assert('v4.7 AC-1 downloadOfflinePack refuses when navigator.onLine === false', offlineRes === false && fetchCalledOffline === false);
+                    });
+                  } catch (eOnline) {
+                    win.fetch = origFetch;
+                    if (onlineDesc) Object.defineProperty(win.navigator, 'onLine', onlineDesc);
+                    assert('v4.7 AC-1 offline guard threw unexpectedly', false, String(eOnline));
+                  }
+                });
+              });
+            });
+          }
+
+          testV47SyncAc3ToAc7();
+
           Promise.resolve()
             .then(testJsLookbehindAndNoTts)
             .then(testAutoTranslateReqSeqGuard)
             .then(testGlobalSearchAllCategories)
             .then(testManifestIndexSwAndFeedsContract)
+            .then(testV47OfflinePackAndBriefing)
             .catch(function (err) {
               fail++;
               lines.push('FAIL: async suite threw: ' + (err && err.message ? err.message : String(err)));
             })
             .then(function () {
               if (myRun !== runSeq) return;
-              // Clean up test mutations in localStorage so Stage 5 visual probes stay isolated
+              // Clean up test mutations in localStorage & CacheStorage so Stage 5 visual probes stay isolated
+              win.closeAllModals();
               win.clearReadHistory();
               var catsClean = win.CATEGORIES || ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
               for (var ci = 0; ci < catsClean.length; ci++) {
                 win.localStorage.removeItem('fc_' + catsClean[ci]);
               }
+              win.localStorage.removeItem('news_offline_pack_meta');
               win.localStorage.removeItem('news_watchlist');
+              win.localStorage.removeItem('news_blocklist');
+              win.localStorage.removeItem('news_tab_order');
               win.localStorage.removeItem('news_dedup_digest');
               win.localStorage.removeItem('news_bm');
               win.localStorage.removeItem('news_muted');
               win.localStorage.removeItem('news_hide_read');
               win.localStorage.removeItem('news_tr');
+              win.localStorage.removeItem('news_theme');
+              win.localStorage.removeItem('news_fs');
 
-              var pre = document.createElement('pre');
-              pre.id = 'result';
-              pre.textContent = 'TOTAL=' + (pass + fail) + ' PASS=' + pass + ' FAIL=' + fail + (lines.length ? '\n' + lines.join('\n') : '');
-              document.body.appendChild(pre);
+              var cleanCaches = (win.caches && win.caches.keys)
+                ? win.caches.keys().then(function (names) {
+                    return Promise.all(names.filter(function (n) { return n.indexOf('news-ai-') === 0; }).map(function (n) {
+                      return win.caches.open(n).then(function (c) {
+                        return c.keys().then(function (reqs) {
+                          return Promise.all(reqs.filter(function (req) {
+                            return /\/data\/[^/]+\.json$/i.test(req.url);
+                          }).map(function (req) { return c.delete(req); }));
+                        });
+                      });
+                    }));
+                  }).catch(function () {})
+                : Promise.resolve();
+
+              cleanCaches.then(function () {
+                if (myRun !== runSeq) return;
+                var pre = document.createElement('pre');
+                pre.id = 'result';
+                pre.textContent = 'TOTAL=' + (pass + fail) + ' PASS=' + pass + ' FAIL=' + fail + (lines.length ? '\n' + lines.join('\n') : '');
+                document.body.appendChild(pre);
+              });
             });
         }, 700);
       });

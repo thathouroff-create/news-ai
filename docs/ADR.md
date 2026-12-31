@@ -1,4 +1,4 @@
-# 🏛 Архитектурная спецификация и ADR: News AI `v4.6.0`
+# 🏛 Архитектурная спецификация и ADR: News AI `v4.7.0`
 
 - **Основание**: [`docs/SPEC.md`](./SPEC.md) & [`docs/CURRENT_TASK.md`](./CURRENT_TASK.md) (`AC-1..AC-8`)
 - **Автор**: `web_architect` / `web_builder`
@@ -8,35 +8,29 @@
 
 ## 1. Architecture Decision Records (ADR)
 
-### ADR-001: Пакетный серверный переводчик EN→RU с ограничением параллелизма (`fetch-feeds.js`)
-- **Проблема**: прежний код запускал до ~500 параллельных запросов к `translate.googleapis.com` (`3 × 22 × 9` источников), вызывая HTTP 429 и оставляя ~20 статей без перевода.
-- **Решение**: объединять поля статьи (`title`, `desc`, `fullText`) через уникальный разделитель `\n[[[NAI_SEP]]]\n` в **1 запрос на статью** (или 2 при длине > 1400 символов), выполнять с воркер-пулом `concurrency = 4` и паузой `120 ms`, а при неудаче GTX использовать резервный `api.mymemory.translated.net` для заголовка/описания.
+### ADR-001: Пакетный серверный переводчик EN→RU и двойной кэш (`fetch-feeds.js`)
+- Объединение полей статьи (`title`, `desc`, `fullText`) через числовые разделители `[[[991]]]` и `[[[992]]]` в **1 запрос на статью** с воркер-пулом `concurrency = 4`, паузой `120 ms` и MyMemory fallback.
+- В `v4.7.0` кэш предыдущих переводов `buildPrevTransMap()` индексируется по **обоим** ключам (`it.id` и `canonicalizeUrl(it.link)`), проверяет `fullTextRu` при наличии `fullText !== desc`, а fallback для длинного `fullText` режет текст на чанки `<= 420` символов по границам предложений/пробелов.
 
-### ADR-002: Семантическая кластеризация сюжетов со стоп-словами и реальным `clusterItems`
-- **Проблема**: порог `jaccard >= 0.34` без фильтрации русских стоп-слов давал `0` кластеров в 5 из 6 рубрик на проде.
-- **Решение**:
-  - Убрать частые RU/EN стоп-слова (`после`, `стало`, `более`, `заявил`, `россии`, `after`, `about`, `their` и др.).
-  - Объединять статьи разных СМИ в окне `24ч` при `(overlap >= 0.45 && inter >= 2)` ИЛИ `jaccard >= 0.28` ИЛИ `inter >= 3` значимых основ.
-  - Сохранять в объекте кластера `clusterItems: [{ src, date, title, link }]` (до 4 источников), чтобы `buildStoryTimeline()` в `app.js` показывал реальную хронику развития события с кликабельными ссылками.
+### ADR-002: Семантическая кластеризация и адаптивные квоты источников (`fetch-feeds.js`)
+- Перенос общих констант и функций (`FEEDS`, `STOPWORDS`, `SHORT_KEY_TOKENS`, `makeId` на 53-битном `cyrb53`, `decodeHtmlEntities`, `safeParseDate`, `canonicalizeUrl`, `hasRussianText`, `normalizeEntities`) в UMD-модуль `js/shared-core.js`.
+- Защита от склейки коротких заголовков (`minSize <= 3` требует `inter >= 2 && overlap >= 0.65 && jaccard >= 0.32`), стоп-слова против рубрик/дат, сортировка лидеров кластера по репутации и свежести (`w * 1.2 + max(0, 1 - hrs/48)`), обновление `matched.date = Math.max(matched.date, it.date)`.
+- Адаптивная квота `applyAdaptiveQuotas()` гарантирует минимум `4` статьи с лучшим `preScore` от каждого присутствующего источника перед добором до `60` и проверкой лимита `<=2` подряд; `compactItem()` сжимает `fullText`/`fullTextRu` до `780` симв. (и EN `fullText` до `650` при наличии `fullTextRu`).
 
-### ADR-003: Клиентское хранилище `localStorage` (Shared Origin `thathouroff-create.github.io`)
-- Все новые ключи используют префикс `news_` и жёсткие лимиты с `safeJSON`/`safeStorageSet`:
-  - `news_read`: JSON-массив строк ID (LRU, максимум **400** элементов; при загрузке фильтруются только валидные строки `<= 24` симв.).
-  - `news_muted`: JSON-массив названий скрытых источников (максимум **40** строк, валидация `typeof === 'string'`).
-  - `news_hide_read`: `'1' | '0'`.
+### ADR-003: Клиентское хранилище `localStorage` (`v4.7.0`)
+- Все ключи используют префикс `news_` или `fc_` с жёсткими лимитами, валидацией схем и очисткой `fc_*` + сокращением `news_tr` при `QuotaExceededError`:
+  - `news_read` (LRU `<= 400`), `news_muted` (`<= 40`), `news_hide_read`, `news_dedup_digest` (по умолчанию `true`).
+  - `news_watchlist` (`<= 10 × 40`), `news_blocklist` (`<= 15 × 40`), `news_tab_order` (валидируемая перестановка всех 8 `CATEGORIES`).
+  - `news_offline_pack_meta` (`{ ts, count, cats }`), `fc_<CAT>` (`FEED_CACHE_SCHEMA = '4.7.0'`), `news_bm` (сохраняет `vpnHint`, `clusterCount`, `alsoSources`, `clusterItems` и `safeImgUrl`).
 
-### ADR-004: Устранение гонок загрузки (`loadSeq`) и CSP-чистота
-- Убрать блокировку `if (state.loading) return;` в `loadFeed()`. Ввести монотонный счётчик `state.loadSeq++`; каждый `fetch` проверяет `if (reqSeq !== state.loadSeq) return;`, гарантируя, что медленный ответ от предыдущей рубрики никогда не перезапишет текущую.
-- Убрать все inline `style="..."` из `index.html`, переведя скрытие элементов на CSS-класс `.is-hidden` и оформление последнего пункта настроек на `.setting-last`.
-- Все динамические строки в `app.js` (включая `clusterItems` и список источников в Настройках) проходят `escHtml()` и `safeUrl()`.
+### ADR-004: Офлайн-пакет («Читать в дороге») и удаление статей (`js/app.js`, `sw.js`)
+- `downloadOfflinePack()` скачивает `data/meta.json` и все 8 `data/<CAT>.json`, сохраняя их в `localStorage` и `CacheStorage`.
+- `clearOfflinePack()` очищает все `fc_*` и `news_offline_pack_meta`, удаляет `/data/*.json` из `CacheStorage` и отправляет `CLEAR_OFFLINE_DATA` активному Service Worker (сохраняя `news_bm`, настройки и статический кэш).
 
-### ADR-005: Service Worker v4.6.0 и Update Banner
-- `APP_VERSION = '4.6.0'`, `CACHE_NAME = 'news-ai-v4.6.0'`, `VERSION = 4.6.0`, ассеты `?v=4.6.0`.
-- В `navigate`-обработчике `sw.js` проверяется наличие `?v=4.6.0` в HTML перед записью в `CacheStorage`, чтобы не закэшировать устаревший или битый ответ.
-- `app.js` отслеживает `visibilitychange` (раз в 30 мин) для `reg.update()` и при `navigator.onLine === false` мгновенно отдаёт сохранённый кэш `fc_<CAT>` без ожидания сетевых таймаутов.
+### ADR-005: Zero-FOUC Boot, Безопасность, Приватность и Производительность
+- `js/theme-boot.js` синхронно применяет `data-theme`, `#meta-theme-color` и `--font-scale` до загрузки `styles.css`, а все остальные скрипты загружаются с `defer`.
+- Удалены внешние `<link rel="preconnect">`, добавлен `safeImgUrl()` (только `https:`, кроме `http:` на `localhost`/`127.0.0.1`), геолокация округляется до `0.01°`, `#pwa-install-banner` отложен до скролла/взаимодействий, `#btn-load-more` дописывает карточки инкрементально, а `rankAndDiversify()` использует Schwartzian-обёртку.
 
-### ADR-006: Safari < 16.4, Анти-гонка перевода и Watchlist/Global Search (`v4.6.0`)
-- Заменены все RegExp lookbehind (`(?<=`, `(?<!`) на универсальный `splitSentences()` в `js/core.js`.
-- `autoTranslateItems(items, reqSeq)` сверяет `reqSeq === state.loadSeq` перед каждым батчем и перед обновлением DOM; запись `news_tr` дебаунсится на `400 мс`.
-- Клиентское хранилище расширено безопасными ключами `news_watchlist` (макс. 10 тем `<= 40` симв.) и `news_dedup_digest` (`'1' | '0'`), а `FEED_CACHE_SCHEMA` обновлён до `'4.6.0'`.
-- `fetch-feeds.js` v4.6 заменил `Интерфакс` на `РИА Новости` (`ALL`/`WORLD`) и `ПРАЙМ` (`ECONOMY`), парсит HTTPS-изображения из `media:content`/`media:thumbnail`/`yandex:enclosure` и дедуплицирует по `src + '|' + titlePrefix`, не отбрасывая дублирующие сюжеты разных СМИ до `clusterAndDiversify()`.
+### ADR-006: Service Worker `v4.7.0`, Иконки и CI/CD
+- `APP_VERSION = '4.7.0'`, `STATIC_ASSETS` в `sw.js` 1:1 синхронизированы с `index.html`, версионированные ассеты (`?v=4.7.0` и `icons/`) отдаются по стратегии **Cache-First**.
+- В `icons/icon.svg` исправлен SVG-фильтр `<filter id="glowBlur">`, `icon-maskable-512.png` и `icon-maskable-192.png` оптимизированы без дизеринга (< 26 КБ), в `update-feeds.yml` встроены юнит-тесты `node --test tests/fetch-feeds.test.js` и поэлементная проверка всех 8 категорий v4.7.

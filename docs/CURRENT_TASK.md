@@ -1,4 +1,4 @@
-# 📋 Контракт текущей задачи (`CURRENT_TASK.md`): News AI v4.6.0
+# 📋 Контракт текущей задачи (`CURRENT_TASK.md`): News AI v4.7.0
 
 - **Каталог**: `D:\Antigravity\git\news-ai`
 - **Репозиторий / Ветка**: `thathouroff-create/news-ai` @ `main`
@@ -8,32 +8,33 @@
 - **Попытка (`Attempt`)**: `2 / 2` *(при 3-м провале — СТОП и эскалация пользователю)*
 
 ## 1. Дословная цель пользователя
-> "Давай реализуем все улучшения, кроме чтения вслух. Используй web teamwork" + "нажатие на заголовок должно открывать сводку, а не перебрасывать на источник"
+> "Давай применяй все улучшения, но так же нужно иметь возможность и удалить все статьи которые скачивали в офлайн. Используй web_teamwork"
 
 ## 2. Затрагиваемые файлы и Контракт API/DOM
-- **Файлы**: `.gitignore`, `LICENSE`, `VERSION`, `package.json`, `index.html`, `styles.css`, `manifest.json`, `sw.js`, `js/{core,storage,ranking,ui,app}.js`, `icons/*`, `fetch-feeds.js`, `.github/workflows/update-feeds.yml`, `README.md`, `CHANGELOG.md`, `ROADMAP.md`, `docs/{SPEC,ADR}.md`, `tests/news-core.test.html`
+- **Файлы**: `.gitignore`, `VERSION`, `package.json`, `package-lock.json`, `index.html`, `styles.css`, `manifest.json`, `sw.js`, `js/{theme-boot,shared-core,core,storage,ranking,ui,app}.js`, `icons/*`, `data/sample.json`, `fetch-feeds.js`, `.github/workflows/update-feeds.yml`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/{SPEC,ADR}.md`, `tests/{news-core.test.html,fetch-feeds.test.js}`
 - **Публичные сигнатуры / `#id` / `localStorage`**:
-  - `#reader-prev`, `#reader-next`, `#reader-counter`, `#btn-search-all`, `#btn-toggle-dedup-digest`
-  - `#watchlist-input`, `#btn-watchlist-add`, `#watchlist-chips` (`news_watchlist` <=10x40, `news_dedup_digest`, `FEED_CACHE_SCHEMA === '4.6.0'`)
-  - `extractThreeFacts(it, lang)`, `detectAndCleanClickbait(title, desc)`, `loadWatchlist()`, `addWatchlistTerm(t)`, `removeWatchlistTerm(t)`, `matchesWatchlist(it)`, `searchAllCategories()`, `navigateReader(delta)`
+  - Offline Pack: `#btn-offline-pack-download`, `#btn-offline-pack-clear`, `#offline-pack-status` (`downloadOfflinePack()`, `clearOfflinePack()`, `getOfflinePackStats()`; `news_offline_pack_meta` + `fc_<CAT>`, `sw.js` `CLEAR_OFFLINE_DATA`)
+  - Briefing & Perspectives: `#btn-briefing`, `#briefing-modal`, `#briefing-body`, `#briefing-prev`, `#briefing-next`, `#briefing-progress`, `#briefing-counter` (`openBriefingModal()`, `navigateBriefing(delta)`), `#reader-perspectives`
+  - Anti-Watchlist & Tab Order: `#blocklist-input`, `#btn-blocklist-add`, `#blocklist-chips` (`news_blocklist` <=15x40, `addBlocklistTerm()`, `removeBlocklistTerm()`, `matchesBlocklist()`); `#tab-order-list`, `#btn-reset-tab-order` (`news_tab_order`, `applyTabOrder()`, `moveTabOrder()`, `resetTabOrder()`)
+  - Shared Core & Boot: `js/shared-core.js` (`window.NewsShared` / `module.exports`), `js/theme-boot.js`, `safeImgUrl()`, `FEED_CACHE_SCHEMA === '4.7.0'`
 
 ## 3. Критерии приёмки (`Delta-AC`) и Non-Goals
 | ID | Сценарий (Given / When / Then) | Краевой / Офлайн / Ошибка | Проверка |
 | :--- | :--- | :--- | :--- |
-| **AC-1** | Клик по `.card-title` / `.card-img` открывает `#reader-modal` | `Ctrl/Cmd` клик и `Источник ↗` открывают ссылку | `tests/` + CDP |
-| **AC-2** | Навигация `←/→` (`navigateReader`) и свайп внутри сводки | Края списка отключают кнопку, скролл вверх | `tests/` |
-| **AC-3** | Совместимость Safari & анти-гонка: 0 `(?<=` в `js/*.js`; `autoTranslateItems` с `reqSeq` + debounce `news_tr` | Быстрая смена вкладок обрывает старые батчи | `tests/` + grep |
-| **AC-4** | `extractThreeFacts` без дублей/заглушек + EN; `detectAndCleanClickbait` не трогает `NASA`/`NVIDIA`/`OPENAI`/`РОСКОСМОС` | 2 факта если 3-го нет; `>40%` капса | `tests/` |
-| **AC-5** | Топ-5 (окно 24ч, имя рубрики, опция дедупликации) + плавный `Hot Score 3.1` | Набор до 5 из 72ч при нехватке | `tests/` |
-| **AC-6** | Глобальный поиск `#btn-search-all` (8 JSON, дедуп) + Watchlist (`×1.35`, `★ Ваша тема`) | Санитизация XSS, битый JSON, кап 10 тем | `tests/` |
-| **AC-7** | PWA/Безопасность: CSP `img-src https:`, `no-referrer`, `sw.js` `v4.6.0` (версия `index.html`, `visibilitychange`), maskable PNG 192/512 + `apple-touch-icon` 180 | Мгновенный офлайн кэш при `onLine===false`, `toggleBm` без перерендера ленты | `verify_web.ps1` |
-| **AC-8** | `fetch-feeds.js` v4.6: `РИА Новости`/`ПРАЙМ` вместо Интерфакс, `media:content`/`thumbnail` HTTPS, фикс кластеризации и UTC ЦБ РФ | Валидация `'4.6'` в `update-feeds.yml` | `update-feeds` |
-- **Non-Goals**: НЕ добавлять Web Speech API / TTS, внешние CDN, ломать `320px–1440px` и 3 темы.
+| **AC-1** | `downloadOfflinePack()` качает 8 рубрик; `clearOfflinePack()` удаляет все `fc_*`, `news_offline_pack_meta` и `/data/*.json` в `CacheStorage` | Сохраняет закладки `news_bm`, настройки и статику; работает при офлайне | `tests/` + CDP |
+| **AC-2** | `fetch-feeds.js` v4.7 (`shared-core.js`): квота >=4/ист., живые URL Коммерсантъ/Ведомости, кэш `fullTextRu` по `id`/`link`, анти-магнит кластеров | `node --test tests/fetch-feeds.test.js`; `matched.date = max(date)` | `fetch-feeds.test.js` |
+| **AC-3** | Безопасность/приватность: 0 `preconnect`, `geo` округлён до 2 знаков, `safeImgUrl()` (только `https:` кроме localhost), `history7d` валидация | Битый кэш `fc_*` и `rates` не ломают рендер; CI проверяет 8 рубрик | `tests/` + `update-feeds.yml` |
+| **AC-4** | Архитектура/состояние: `tabScrolls` `${cat}:${sort}`, `#all`/`#bookmarks` роутинг, PTR игнорит модалки, закладки хранят `clusterItems`/`vpnHint` | Свайп ридера игнорит мультитач/выделение; кликбейт после доперевода | `tests/` |
+| **AC-5** | Алгоритмы: `extractThreeFacts` без дубля заголовка + кирилличные цифры + сокращения; `matchesWatchlist`/`Blocklist` по началу слова | `rankAndDiversify` предрасчёт score; инкрементальный «Показать ещё» | `tests/` |
+| **AC-6** | PWA/скорость: `sw.js` `v4.7.0` Cache-First для версионированной статики, `js/theme-boot.js` в `<head>`, сжатые maskable PNG, фикс `icon.svg` | `manifest.json` `start_url: "./"`, `types` в ярлыках; 0 FOUC | `verify_web.ps1` |
+| **AC-7** | Фичи: `#briefing-modal` (8 рубрик), `#reader-perspectives`, минус-слова `news_blocklist`, порядок рубрик `news_tab_order` | `dedupDigest=true` по умолч.; отложенный `#pwa-install-banner` | `tests/` + CDP |
+| **AC-8** | UX/A11y/Гигиена: тач-зоны >=36px, фокус без обрезки, `.src-tone-*` без `Интерфакс`, `data/sample.json`, актуальные `README`/`ROADMAP`/`ADR` | 0 inline `style=`/`on*=`, 0 lookbehind, 0 overflow `320px @ 135%` | `verify_web.ps1` |
+- **Non-Goals**: НЕ добавлять Web Speech API / TTS или внешние CDN.
 
 ## 4. Статусы шлюзов (заполняется оркестратором)
 | Шлюз | Вердикт | Заметки / Блокеры |
 | :--- | :--- | :--- |
-| `verify_web.ps1` (`.qa_artifacts/verify_report.json`) | `PASSED` | `172/172` тестов, `0` блокеров/варнов, 135% + 3 темы OK |
-| `web_sdet_breaker` (`tests/` + PNG осмотр) | `PASSED` | `SDET_GATE: PASSED` (DEF-1 & DEF-2 закрыты и проверены в PNG) |
-| `web_auditor` (Read-Only Код + AppSec + UX) | `LGTM` | `AUDIT: LGTM` (`AUD-001..AUD-007` проверены и закрыты) |
-| `deploy_github_tree.ps1` (Live SHA-256) | `PENDING` | — |
+| `verify_web.ps1` (`.qa_artifacts/verify_report.json`) | `PASSED` | `233/233` тестов, `0` блокеров, 135% + 3 темы OK |
+| `web_sdet_breaker` (`tests/` + PNG осмотр) | `PASSED` | `SDET_GATE: PASSED` (7/7 PNG + `fetch-feeds.test.js`) |
+| `web_auditor` (Read-Only Код + AppSec + UX) | `LGTM` | `AUDIT: LGTM` (`AUD-01..04` и `DEF-01..03` закрыты) |
+| `deploy_github_tree.ps1` (Live SHA-256) | `PASSED` | `main` (`-PruneRemoteFiles`) + Live Pages SHA-256 |

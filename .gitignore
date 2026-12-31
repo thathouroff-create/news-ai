@@ -3,3 +3,12 @@ node_modules/
 .qa_artifacts/
 qa_screenshots/
 data/*.json
+!data/sample.json
+.env*
+*.log
+.DS_Store
+Thumbs.db
+*.bak
+*.tmp
+.vscode/
+.idea/

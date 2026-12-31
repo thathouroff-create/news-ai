@@ -1,20 +1,31 @@
 /**
- * NEWS AI v4.6 — Unified Serverless Data Pipeline (fetch-feeds.js)
+ * NEWS AI v4.7 — Unified Serverless Data Pipeline (fetch-feeds.js)
  * Features:
- *  - Accurate RFC-2822 & ISO-8601 date parser (fixes 100% broken RU dates)
+ *  - Shared core (js/shared-core.js) with 53-bit cyrb53 IDs & anti-magnet stopwords
+ *  - Accurate RFC-2822 & ISO-8601 date parser + live-wire RSS order
  *  - Multi-URL publisher fallbacks + last-known-good retention
  *  - media:content / media:thumbnail / yandex:enclosure HTTPS-only image extraction
- *  - Per-category weight (w) preservation + URL canonicalization (strips utm_*)
- *  - Full HTML entity decoder + extended fullText extraction for Instant Reader Mode
- *  - Semantic Story Clustering (RU/EN stopwords + Overlap/Jaccard + real clusterItems)
- *  - Batched EN->RU pre-translation (concurrency=4, 120ms pacing + MyMemory fallback)
- *  - Compact JSON serialization (<=60 items/category, slimmed latest.json)
- *  - Bundled 7-day CBR currency history (ISO date prefix, Nominal-normalized) + Open-Meteo default weather
+ *  - Semantic Story Clustering (minSize<=3 strict guard + reputation/freshness leader + max date)
+ *  - Adaptive per-source quota (>=4/source) & pre-ranking before max-2 diversity cap
+ *  - Chunked EN->RU translation fallback (<=420 chars) + dual-key prevTransMap (id + canonicalUrl)
+ *  - Compact JSON serialization (fullText/fullTextRu <=780, EN dual-lang fullText <=650, v4.7)
+ *  - Bundled 7-day CBR currency history + Open-Meteo default weather
  */
 
 const Parser = require('rss-parser');
 const fs = require('fs');
 const path = require('path');
+const {
+  FEEDS,
+  STOPWORDS,
+  SHORT_KEY_TOKENS,
+  makeId,
+  decodeHtmlEntities: decodeEntities,
+  safeParseDate,
+  canonicalizeUrl,
+  hasRussianText: hasCyrillic,
+  normalizeEntities
+} = require('./js/shared-core.js');
 
 const parser = new Parser({
   timeout: 12000,
@@ -36,98 +47,8 @@ const parser = new Parser({
   }
 });
 
-const FEEDS = {
-  ALL: [
-    { id: 'rbc',        name: 'РБК',          urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.45 },
-    { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.35 },
-    { id: 'tass',       name: 'ТАСС',          urls: ['https://tass.ru/rss/v2.xml'],                                                                  lang: 'ru', w: 1.32 },
-    { id: 'ria',        name: 'РИА Новости',   urls: ['https://ria.ru/export/rss2/archive/index.xml'],                                                lang: 'ru', w: 1.30 },
-    { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.28 },
-    { id: 'habr',       name: 'Habr',          urls: ['https://habr.com/ru/rss/best/daily/?fl=ru', 'https://habr.com/ru/rss/articles/?fl=ru'],        lang: 'ru', w: 1.15 },
-    { id: 'bbc_world',  name: 'BBC World',     urls: ['https://feeds.bbci.co.uk/news/world/rss.xml'],                                                 lang: 'en', w: 1.20, vpnHint: true }
-  ],
-  WORLD: [
-    { id: 'bbc_world',  name: 'BBC World',     urls: ['https://feeds.bbci.co.uk/news/world/rss.xml'],                                                 lang: 'en', w: 1.35, vpnHint: true },
-    { id: 'tass',       name: 'ТАСС',          urls: ['https://tass.ru/rss/v2.xml'],                                                                  lang: 'ru', w: 1.30 },
-    { id: 'ria',        name: 'РИА Новости',   urls: ['https://ria.ru/export/rss2/archive/index.xml'],                                                lang: 'ru', w: 1.28 },
-    { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.22 },
-    { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.18 },
-    { id: 'dw',         name: 'DW',            urls: ['https://rss.dw.com/rdf/rss-ru-all'],                                                           lang: 'ru', w: 1.05, vpnHint: true }
-  ],
-  TECH: [
-    { id: 'habr',       name: 'Habr',          urls: ['https://habr.com/ru/rss/best/daily/?fl=ru', 'https://habr.com/ru/rss/articles/?fl=ru'],        lang: 'ru', w: 1.30 },
-    { id: '3dnews',     name: '3DNews',        urls: ['https://3dnews.ru/news/rss/'],                                                                 lang: 'ru', w: 1.25 },
-    { id: 'theverge',   name: 'The Verge',     urls: ['https://www.theverge.com/rss/index.xml'],                                                      lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'arstechnica',name: 'Ars Technica',  urls: ['https://feeds.arstechnica.com/arstechnica/index'],                                             lang: 'en', w: 1.25, vpnHint: false },
-    { id: 'techcrunch', name: 'TechCrunch',    urls: ['https://techcrunch.com/feed/'],                                                                lang: 'en', w: 1.20, vpnHint: false }
-  ],
-  ECONOMY: [
-    { id: 'vedomosti',  name: 'Ведомости',     urls: ['https://www.vedomosti.ru/rss/issue', 'https://www.vedomosti.ru/rss/news'],                     lang: 'ru', w: 1.40 },
-    { id: 'rbc',        name: 'РБК',           urls: ['https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'https://rssexport.rbc.ru/rbc/topnews.rss'], lang: 'ru', w: 1.35 },
-    { id: 'kommersant', name: 'Коммерсантъ',   urls: ['https://www.kommersant.ru/RSS/main.xml', 'https://www.kommersant.ru/RSS/news.xml'],            lang: 'ru', w: 1.25 },
-    { id: 'prime',      name: 'ПРАЙМ',         urls: ['https://1prime.ru/export/rss2/index.xml'],                                                     lang: 'ru', w: 1.25 },
-    { id: 'bbc_biz',    name: 'BBC Business',  urls: ['https://feeds.bbci.co.uk/news/business/rss.xml'],                                              lang: 'en', w: 1.10, vpnHint: true }
-  ],
-  SCIENCE: [
-    { id: 'nplus1',     name: 'N+1',           urls: ['https://nplus1.ru/rss', 'https://nplus1.ru/rss/feed/main'],                                    lang: 'ru', w: 1.40 },
-    { id: 'naked_sci',  name: 'Naked Science', urls: ['https://naked-science.ru/feed'],                                                               lang: 'ru', w: 1.20 },
-    { id: 'physorg',    name: 'Phys.org',      urls: ['https://phys.org/rss-feed/'],                                                                  lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'quanta',     name: 'Quanta Magazine', urls: ['https://www.quantamagazine.org/feed/'],                                                      lang: 'en', w: 1.30, vpnHint: false },
-    { id: 'sciencedaily', name: 'ScienceDaily',urls: ['https://www.sciencedaily.com/rss/top/science.xml'],                                           lang: 'en', w: 1.25, vpnHint: false }
-  ],
-  GAMES: [
-    { id: 'stopgame',   name: 'StopGame',      urls: ['https://rss.stopgame.ru/rss_news.xml'],                                                        lang: 'ru', w: 1.35 },
-    { id: '3dnews_g',   name: '3DNews Игры',   urls: ['https://3dnews.ru/games/rss/'],                                                                lang: 'ru', w: 1.20 },
-    { id: 'pcgamer',    name: 'PC Gamer',      urls: ['https://www.pcgamer.com/rss/'],                                                                lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'eurogamer',  name: 'Eurogamer',     urls: ['https://www.eurogamer.net/feed/news'],                                                         lang: 'en', w: 1.25, vpnHint: false },
-    { id: 'rps',        name: 'Rock Paper Shotgun', urls: ['https://www.rockpapershotgun.com/feed'],                                                  lang: 'en', w: 1.20, vpnHint: false }
-  ],
-  AI: [
-    { id: 'habr_ai',     name: 'Habr ИИ',           urls: ['https://habr.com/ru/rss/hubs/artificial_intelligence/articles/?fl=ru'], lang: 'ru', w: 1.40 },
-    { id: 'openai_news', name: 'OpenAI News',       urls: ['https://openai.com/news/rss.xml'],                                      lang: 'en', w: 1.45, vpnHint: true },
-    { id: 'google_ai',   name: 'Google AI Blog',    urls: ['https://blog.google/technology/ai/rss/'],                               lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'huggingface', name: 'Hugging Face Blog', urls: ['https://huggingface.co/blog/feed.xml'],                                 lang: 'en', w: 1.30, vpnHint: false },
-    { id: 'mit_ai',      name: 'MIT Tech Review AI',urls: ['https://www.technologyreview.com/topic/artificial-intelligence/feed'],  lang: 'en', w: 1.32, vpnHint: false },
-    { id: 'tc_ai',       name: 'TechCrunch AI',     urls: ['https://techcrunch.com/category/artificial-intelligence/feed/'],        lang: 'en', w: 1.22, vpnHint: false }
-  ],
-  SPACE: [
-    { id: 'nasa',       name: 'NASA',                      urls: ['https://www.nasa.gov/news-release/feed/', 'https://www.nasa.gov/feed/'], lang: 'en', w: 1.45, vpnHint: false },
-    { id: 'spacecom',   name: 'Space.com',                 urls: ['https://www.space.com/feeds/all'],                                       lang: 'en', w: 1.35, vpnHint: false },
-    { id: 'esa',        name: 'ESA',                       urls: ['https://www.esa.int/rssfeed/TopNews'],                                   lang: 'en', w: 1.30, vpnHint: false },
-    { id: 'ns_space',   name: 'NS Космос',                 urls: ['https://naked-science.ru/article/cosmonautics/feed'],                    lang: 'ru', w: 1.32 },
-    { id: 'ns_astro',   name: 'NS Астрономия',             urls: ['https://naked-science.ru/article/astronomy/feed'],                       lang: 'ru', w: 1.28 },
-    { id: 'habr_space', name: 'Habr Космос',               urls: ['https://habr.com/ru/rss/hubs/astronomy/articles/?fl=ru'],                lang: 'ru', w: 1.22 }
-  ]
-};
-
-const NAMED_ENTITIES = {
-  nbsp: ' ', quot: '"', amp: '&', lt: '<', gt: '>', apos: "'",
-  laquo: '«', raquo: '»', mdash: '—', ndash: '–', hellip: '…',
-  bull: '•', copy: '©', reg: '®', trade: '™', rub: '₽', euro: '€'
-};
-
-const STOPWORDS = new Set([
-  // Russian journalistic filler words & stems
-  'после', 'стало', 'более', 'менее', 'заявил', 'заяви', 'расска', 'сообщи', 'назвал', 'назва',
-  'оценил', 'россии', 'россий', 'страны', 'году', 'года', 'может', 'могут', 'будет', 'будут',
-  'этого', 'этом', 'через', 'также', 'только', 'новый', 'новая', 'новые', 'новых', 'время',
-  'против', 'между', 'перед', 'около', 'почти', 'почему', 'когда', 'чтобы', 'которы', 'котора',
-  'которо', 'должен', 'могла', 'сможет', 'объяви', 'отмети', 'показа', 'оказал', 'начали', 'начала',
-  'выясни', 'узнали', 'призва', 'решили', 'создал', 'получи', 'сделал', 'произо', 'словам', 'мнению',
-  // English filler words & stems
-  'about', 'after', 'again', 'agains', 'becaus', 'before', 'being', 'betwee', 'could', 'first',
-  'from', 'have', 'into', 'more', 'most', 'news', 'over', 'report', 'said', 'says', 'should',
-  'some', 'than', 'that', 'their', 'them', 'then', 'there', 'these', 'they', 'this', 'under',
-  'what', 'when', 'where', 'which', 'while', 'will', 'with', 'would', 'your', 'just', 'make'
-]);
-
-const SHORT_KEY_TOKENS = new Set([
-  'сша', 'цб', 'рф', 'ии', 'оон', 'ввп', 'аэс', 'мкс', 'мид', 'фсб', 'фнс', 'сми', 'нк', 'ес',
-  'gta', 'amd', 'arm', 'ios', 'api', 'gdp', 'fed', 'oil', 'ai', 'gpu', 'cpu', 'xbox', 'ps5',
-  'gpt', 'llm', 'nasa', 'esa'
-]);
-
 const MAX_ITEMS_PER_CATEGORY = 60;
+const SOURCE_QUOTA = 4;
 const TRANSLATE_CONCURRENCY = 4;
 const TRANSLATE_DELAY_MS = 120;
 
@@ -135,25 +56,13 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function hasCyrillic(str) {
-  return Boolean(str && /[а-яё]/i.test(String(str)));
-}
-
-function decodeEntities(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = parseInt(dec, 10);
-      return code > 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = parseInt(hex, 16);
-      return code > 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&([a-z0-9]+);/gi, (m, name) => {
-      const key = name.toLowerCase();
-      return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key] : m;
-    });
+function trimClean(text, maxLen) {
+  if (!text) return '';
+  const str = String(text).trim();
+  if (!maxLen || str.length <= maxLen) return str;
+  const cut = str.slice(0, maxLen - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > maxLen * 0.72 ? cut.slice(0, lastSpace) : cut).trim() + '…';
 }
 
 function cleanText(html, maxLen) {
@@ -166,44 +75,7 @@ function cleanText(html, maxLen) {
     .replace(/[ \t\r]+/g, ' ')
     .replace(/\n\s*\n+/g, '\n\n')
     .trim();
-  if (!maxLen || decoded.length <= maxLen) return decoded;
-  const cut = decoded.slice(0, maxLen);
-  const lastSpace = cut.lastIndexOf(' ');
-  return (lastSpace > maxLen * 0.75 ? cut.slice(0, lastSpace) : cut).trim() + '…';
-}
-
-function canonicalizeUrl(raw) {
-  if (!raw) return '#';
-  try {
-    const u = new URL(String(raw).trim());
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '#';
-    const stripParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'yclid', 'fbclid', 'from'];
-    stripParams.forEach(p => u.searchParams.delete(p));
-    return u.toString();
-  } catch {
-    return '#';
-  }
-}
-
-function makeId(link) {
-  let h = 0;
-  for (let i = 0; i < link.length; i++) h = ((h << 5) - h + link.charCodeAt(i)) | 0;
-  return 'n' + Math.abs(h).toString(36);
-}
-
-// Universal RFC-2822 & ISO-8601 date parser (NEVER corrupts "Sat, 07 Nov..." with .replace(' ', 'T')!)
-function safeParseDate(pubDate, isoDate) {
-  const now = Date.now();
-  if (isoDate) {
-    const isoTs = Date.parse(isoDate);
-    if (!Number.isNaN(isoTs)) return Math.min(isoTs, now);
-  }
-  if (!pubDate) return now - 1800000;
-  const s = String(pubDate).trim();
-  const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(s) ? s.replace(/\s+/, 'T') : s;
-  const ts = Date.parse(normalized);
-  if (Number.isNaN(ts)) return now - 1800000;
-  return Math.min(ts, now);
+  return trimClean(decoded, maxLen);
 }
 
 function toSafeHttpsImage(rawUrl) {
@@ -271,7 +143,7 @@ async function fetchSourceWithFallback(sourceDef) {
 
         const rawBody = it.yandexFullText || it.fullTextTag || it.contentEncoded || it.description || it.content || '';
         const desc = cleanText(it.description || rawBody, 210);
-        const fullText = cleanText(rawBody, 950);
+        const fullText = cleanText(rawBody, 780);
 
         items.push({
           id: makeId(link),
@@ -332,12 +204,96 @@ async function translateMyMemory(text) {
   return null;
 }
 
-async function translateItemBatched(it) {
+function chunkTextForTranslation(text, maxLen = 420) {
+  const norm = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!norm) return [];
+  if (norm.length <= maxLen) return [norm];
+
+  // Split at sentence boundaries first, then fall back to space boundaries
+  const rawParts = norm.replace(/([.!?]+)\s+/g, '$1\u0000').split('\u0000').map(s => s.trim()).filter(Boolean);
+
+  const chunks = [];
+  let current = '';
+
+  const pushOversized = (segment) => {
+    const words = segment.split(/\s+/);
+    let buf = '';
+    for (const w of words) {
+      if (w.length > maxLen) {
+        if (buf) { chunks.push(buf); buf = ''; }
+        for (let i = 0; i < w.length; i += maxLen) {
+          chunks.push(w.slice(i, i + maxLen));
+        }
+        continue;
+      }
+      if (!buf) {
+        buf = w;
+      } else if ((buf.length + 1 + w.length) <= maxLen) {
+        buf += ' ' + w;
+      } else {
+        chunks.push(buf);
+        buf = w;
+      }
+    }
+    if (buf) chunks.push(buf);
+  };
+
+  for (const part of rawParts) {
+    if (part.length > maxLen) {
+      if (current) { chunks.push(current); current = ''; }
+      pushOversized(part);
+    } else if (!current) {
+      current = part;
+    } else if ((current.length + 1 + part.length) <= maxLen) {
+      current += ' ' + part;
+    } else {
+      chunks.push(current);
+      current = part;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+function buildPrevTransMap(prevSnapshot) {
+  const map = new Map();
+  if (!prevSnapshot || !prevSnapshot.data) return map;
+  for (const cat of Object.keys(prevSnapshot.data)) {
+    for (const it of prevSnapshot.data[cat] || []) {
+      if (!it || !hasCyrillic(it.titleRu)) continue;
+      const entry = {
+        titleRu: it.titleRu,
+        descRu: it.descRu || null,
+        fullTextRu: it.fullTextRu || null
+      };
+      if (it.id) map.set(it.id, entry);
+      if (it.link) {
+        const canon = canonicalizeUrl(it.link);
+        if (canon !== '#') map.set(canon, entry);
+      }
+    }
+  }
+  return map;
+}
+
+function shouldUseCachedTranslation(it, cached) {
+  if (!cached || !hasCyrillic(cached.titleRu)) return false;
+  if (it.desc && !hasCyrillic(cached.descRu)) return false;
+  const needFull = Boolean(it.fullText && it.fullText !== it.desc);
+  if (needFull && !hasCyrillic(cached.fullTextRu)) return false;
+  return true;
+}
+
+async function translateItemBatched(it, deps = {}) {
+  const gtx = deps.gtx || translateGtx;
+  const mm = deps.mm || translateMyMemory;
+  const pause = deps.sleep || sleep;
+
   const title = (it.title || '').trim();
   const desc = (it.desc || '').trim();
   const hasDesc = Boolean(desc);
   const hasFull = Boolean(it.fullText && it.fullText.trim() && it.fullText.trim() !== desc);
-  const full = hasFull ? it.fullText.trim().slice(0, 820) : '';
+  const full = hasFull ? it.fullText.trim().slice(0, 780) : '';
 
   // Single packed GTX request per article using numeric sentinel delimiters mapped explicitly by role
   let packed = title;
@@ -348,7 +304,7 @@ async function translateItemBatched(it) {
   let tRu = null, dRu = null, fRu = null;
 
   if (packed.length <= 1400) {
-    const res = await translateGtx(packed);
+    const res = await gtx(packed);
     if (res) {
       if (!hasDesc && !hasFull) {
         if (hasCyrillic(res) && !hasSentinelResidue(res)) tRu = res.trim();
@@ -388,17 +344,26 @@ async function translateItemBatched(it) {
 
   // Fallback path: translate only missing fields independently (GTX -> MyMemory)
   if (!hasCyrillic(tRu)) {
-    tRu = await translateGtx(title);
-    if (!hasCyrillic(tRu)) tRu = await translateMyMemory(title);
+    tRu = await gtx(title);
+    if (!hasCyrillic(tRu)) tRu = await mm(title);
   }
   if (hasDesc && !hasCyrillic(dRu)) {
-    await sleep(80);
-    dRu = await translateGtx(desc);
-    if (!hasCyrillic(dRu)) dRu = await translateMyMemory(desc);
+    await pause(80);
+    dRu = await gtx(desc);
+    if (!hasCyrillic(dRu)) dRu = await mm(desc);
   }
   if (hasFull && !hasCyrillic(fRu)) {
-    await sleep(80);
-    fRu = await translateGtx(full);
+    const chunks = chunkTextForTranslation(full, 420);
+    const outChunks = [];
+    for (let ci = 0; ci < chunks.length; ci++) {
+      await pause(80);
+      let partRu = await gtx(chunks[ci]);
+      if (!hasCyrillic(partRu)) partRu = await mm(chunks[ci]);
+      if (hasCyrillic(partRu)) outChunks.push(partRu.trim());
+    }
+    if (outChunks.length > 0) {
+      fRu = outChunks.join(' ');
+    }
   }
   if (hasCyrillic(tRu)) it.titleRu = tRu;
   if (hasCyrillic(dRu)) it.descRu = dRu;
@@ -424,17 +389,6 @@ async function runWithPool(tasks, concurrency, delayMs) {
   return okCount;
 }
 
-function normalizeEntities(str) {
-  return String(str || '')
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .replace(/банк\s+россии|центробанк[аеу]?|цб\s+рф/g, ' цб ')
-    .replace(/вашингтон[аеу]?|соединенн\w+\s+штат\w*/g, ' сша ')
-    .replace(/искусственн\w+\s+интеллект\w*|artificial\s+intelligence/g, ' ии ')
-    .replace(/\b(gpt|claude|gemini|llama|qwen|deepseek|grok)[\s-]+(r?\d+(?:\.\d+)?)\b/gi, (_, m, v) => ' ' + m.toLowerCase() + v.replace(/\./g, '') + ' ')
-    .replace(/nasa|наса/g, ' nasa ');
-}
-
 function tokenizeTitle(title) {
   const words = normalizeEntities(title)
     .replace(/[^a-zа-я0-9\s]/gi, ' ')
@@ -455,7 +409,7 @@ function tokenizeTitle(title) {
 }
 
 function similarityMetrics(tokensA, tokensB) {
-  if (!tokensA.length || !tokensB.length) return { inter: 0, jaccard: 0, overlap: 0 };
+  if (!tokensA.length || !tokensB.length) return { inter: 0, jaccard: 0, overlap: 0, minSize: 0 };
   const setA = new Set(tokensA);
   const setB = new Set(tokensB);
   let inter = 0;
@@ -465,19 +419,82 @@ function similarityMetrics(tokensA, tokensB) {
   return {
     inter,
     jaccard: union > 0 ? inter / union : 0,
-    overlap: minSize > 0 ? inter / minSize : 0
+    overlap: minSize > 0 ? inter / minSize : 0,
+    minSize
   };
 }
 
-function clusterAndDiversify(items) {
+function computePreScore(c, now = Date.now()) {
+  const hrs = Math.max(0.1, (now - (c.date || 0)) / 3600000);
+  const clusterMul = (c.clusterCount && c.clusterCount > 1)
+    ? (c.clusterCount === 2 ? 2.4 : (c.clusterCount === 3 ? 3.8 : 5.2))
+    : 1.0;
+  return ((c.w || 1) * clusterMul) / Math.pow(hrs + 1, 1.15);
+}
+
+function applyAdaptiveQuotas(clusters, maxItems = MAX_ITEMS_PER_CATEGORY, quota = SOURCE_QUOTA, now = Date.now()) {
+  if (!Array.isArray(clusters) || clusters.length === 0) return [];
+  const scored = clusters.map(c => ({ item: c, score: computePreScore(c, now) }));
+  scored.sort((a, b) => b.score - a.score);
+
+  const bySrc = new Map();
+  for (const entry of scored) {
+    const s = entry.item.src || 'unknown';
+    if (!bySrc.has(s)) bySrc.set(s, []);
+    bySrc.get(s).push(entry);
+  }
+
+  const pickedSet = new Set();
+  const selected = [];
+  // Round-robin reserve up to `quota` highest pre-scored items per distinct source
+  for (let round = 0; round < quota && selected.length < maxItems; round++) {
+    for (const srcList of bySrc.values()) {
+      if (selected.length >= maxItems) break;
+      if (round < srcList.length) {
+        const entry = srcList[round];
+        pickedSet.add(entry);
+        selected.push(entry);
+      }
+    }
+  }
+
+  // Fill remaining slots up to maxItems by pre-score
+  for (const entry of scored) {
+    if (selected.length >= maxItems) break;
+    if (!pickedSet.has(entry)) {
+      pickedSet.add(entry);
+      selected.push(entry);
+    }
+  }
+
+  selected.sort((a, b) => b.score - a.score);
+  return selected.map(e => e.item);
+}
+
+function clusterAndDiversify(items, now = Date.now()) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+
+  // Higher-reputation / fresher items lead clusters regardless of FEEDS array order
+  const ordered = items.slice().sort((a, b) => {
+    const hrsA = Math.max(0, (now - (a.date || 0)) / 3600000);
+    const hrsB = Math.max(0, (now - (b.date || 0)) / 3600000);
+    const leadA = (a.w || 1) * 1.2 + Math.max(0, 1 - hrsA / 48);
+    const leadB = (b.w || 1) * 1.2 + Math.max(0, 1 - hrsB / 48);
+    return leadB - leadA;
+  });
+
   const clusters = [];
-  for (const it of items) {
+  for (const it of ordered) {
     const tokens = tokenizeTitle(it.titleRu || it.title);
     let matched = null;
     for (const c of clusters) {
       if (c.src !== it.src && Math.abs(c.date - it.date) < 24 * 3600 * 1000) {
         const m = similarityMetrics(c._tokens, tokens);
-        if ((m.overlap >= 0.45 && m.inter >= 2) || m.jaccard >= 0.28 || m.inter >= 3) {
+        const minSize = Math.min(c._tokens.length, tokens.length);
+        const isMatch = minSize <= 3
+          ? (m.inter >= 2 && m.overlap >= 0.65 && m.jaccard >= 0.32)
+          : ((m.overlap >= 0.45 && m.inter >= 2) || m.jaccard >= 0.28 || m.inter >= 3);
+        if (isMatch) {
           matched = c;
           break;
         }
@@ -504,6 +521,7 @@ function clusterAndDiversify(items) {
         });
       }
 
+      matched.date = Math.max(matched.date, it.date);
       if (!matched.img && it.img) matched.img = it.img;
       if ((it.fullText || '').length > (matched.fullText || '').length) matched.fullText = it.fullText;
       if ((it.fullTextRu || '').length > (matched.fullTextRu || '').length) matched.fullTextRu = it.fullTextRu;
@@ -525,11 +543,12 @@ function clusterAndDiversify(items) {
       c.clusterItems = c.clusterItems.slice(0, 4);
     }
   });
-  clusters.sort((a, b) => b.date - a.date);
+
+  const quotaSelected = applyAdaptiveQuotas(clusters, MAX_ITEMS_PER_CATEGORY, SOURCE_QUOTA, now);
 
   // Enforce diversity: max 2 consecutive articles from same publisher
   const diversified = [];
-  const pool = clusters.slice();
+  const pool = quotaSelected.slice();
   while (pool.length > 0) {
     const n = diversified.length;
     const prev1 = n >= 1 ? diversified[n - 1].src : null;
@@ -555,12 +574,18 @@ function compactItem(it) {
     lang: it.lang,
     w: it.w
   };
-  if (it.fullText && it.fullText !== it.desc) out.fullText = it.fullText;
+  const hasRuFull = it.lang === 'en' && hasCyrillic(it.fullTextRu);
+  const fullLimit = hasRuFull ? 650 : 780;
+  if (it.fullText && it.fullText !== it.desc) {
+    out.fullText = trimClean(it.fullText, fullLimit);
+  }
   if (it.img) out.img = it.img;
   if (it.vpnHint) out.vpnHint = true;
   if (it.titleRu) out.titleRu = it.titleRu;
   if (it.descRu) out.descRu = it.descRu;
-  if (it.fullTextRu && it.fullTextRu !== it.descRu) out.fullTextRu = it.fullTextRu;
+  if (it.fullTextRu && it.fullTextRu !== it.descRu) {
+    out.fullTextRu = trimClean(it.fullTextRu, 780);
+  }
   if (it.clusterCount && it.clusterCount > 1) out.clusterCount = it.clusterCount;
   if (it.alsoSources && it.alsoSources.length > 0) out.alsoSources = it.alsoSources;
   if (it.clusterItems && it.clusterItems.length > 0) out.clusterItems = it.clusterItems;
@@ -632,21 +657,15 @@ async function main() {
 
   // Load previous snapshot for translation caching & last-known-good feed resilience
   let prevSnapshot = null;
-  const prevTransMap = new Map();
+  let prevTransMap = new Map();
   const prevSourceItems = new Map();
   if (fs.existsSync(outFile)) {
     try {
       prevSnapshot = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+      prevTransMap = buildPrevTransMap(prevSnapshot);
       if (prevSnapshot && prevSnapshot.data) {
         for (const cat of Object.keys(prevSnapshot.data)) {
           for (const it of prevSnapshot.data[cat] || []) {
-            if (hasCyrillic(it.titleRu)) {
-              prevTransMap.set(it.id, {
-                titleRu: it.titleRu,
-                descRu: it.descRu || null,
-                fullTextRu: it.fullTextRu || it.descRu || null
-              });
-            }
             if (!prevSourceItems.has(it.src)) prevSourceItems.set(it.src, []);
             prevSourceItems.get(it.src).push(it);
           }
@@ -673,7 +692,10 @@ async function main() {
       let items = await fetchSourceWithFallback(srcDef);
       if (items.length === 0 && prevSourceItems.has(srcDef.name)) {
         console.warn(`[FALLBACK] Retaining cached items for ${srcDef.name}`);
-        items = prevSourceItems.get(srcDef.name).slice(0, 15);
+        items = prevSourceItems.get(srcDef.name).slice(0, 15).map(it => {
+          const link = canonicalizeUrl(it.link);
+          return { ...it, link, id: link !== '#' ? makeId(link) : it.id };
+        });
         failedSources.push(srcDef.name);
       } else if (items.length === 0) {
         failedSources.push(srcDef.name);
@@ -681,8 +703,8 @@ async function main() {
 
       for (const it of items) {
         if (it.lang === 'en') {
-          const cached = prevTransMap.get(it.id);
-          if (cached && hasCyrillic(cached.titleRu) && (!it.desc || hasCyrillic(cached.descRu))) {
+          const cached = prevTransMap.get(it.id) || prevTransMap.get(canonicalizeUrl(it.link));
+          if (shouldUseCachedTranslation(it, cached)) {
             it.titleRu = cached.titleRu;
             it.descRu = cached.descRu;
             it.fullTextRu = cached.fullTextRu || cached.descRu;
@@ -749,7 +771,7 @@ async function main() {
 
   // Write tiny meta.json + per-category <CAT>.json files (5-6x faster initial load on mobile)
   const metaPayload = {
-    version: '4.6',
+    version: '4.7',
     ts: snapTs,
     categories: Object.keys(output),
     counts: Object.fromEntries(Object.keys(output).map(k => [k, output[k].length])),
@@ -761,7 +783,7 @@ async function main() {
   for (const cat of Object.keys(output)) {
     fs.writeFileSync(
       path.join(dataDir, `${cat}.json`),
-      JSON.stringify({ version: '4.6', cat, ts: snapTs, items: output[cat] })
+      JSON.stringify({ version: '4.7', cat, ts: snapTs, items: output[cat] })
     );
   }
 
@@ -776,7 +798,7 @@ async function main() {
     });
   }
   const payload = {
-    version: '4.6',
+    version: '4.7',
     ts: snapTs,
     health,
     rates: finalRates,
@@ -786,12 +808,42 @@ async function main() {
 
   const jsonStr = JSON.stringify(payload);
   fs.writeFileSync(outFile, jsonStr);
-  console.log(`Successfully wrote v4.6 split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
+  console.log(`Successfully wrote v4.7 split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
 }
 
-main()
-  .then(() => process.exit(0))
-  .catch((err) => {
-    console.error('[FATAL] fetch-feeds failed:', err);
-    process.exit(1);
-  });
+if (require.main === module) {
+  main()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('[FATAL] fetch-feeds failed:', err);
+      process.exit(1);
+    });
+}
+
+module.exports = {
+  FEEDS,
+  STOPWORDS,
+  SHORT_KEY_TOKENS,
+  MAX_ITEMS_PER_CATEGORY,
+  SOURCE_QUOTA,
+  makeId,
+  decodeEntities,
+  safeParseDate,
+  canonicalizeUrl,
+  hasCyrillic,
+  normalizeEntities,
+  trimClean,
+  cleanText,
+  extractImageUrl,
+  tokenizeTitle,
+  similarityMetrics,
+  computePreScore,
+  applyAdaptiveQuotas,
+  clusterAndDiversify,
+  compactItem,
+  buildPrevTransMap,
+  shouldUseCachedTranslation,
+  chunkTextForTranslation,
+  translateItemBatched,
+  main
+};

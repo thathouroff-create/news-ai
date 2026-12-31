@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.6 — UI Rendering, Digest, Progressive Feed, Modals & HiDPI Chart
+ * NEWS AI v4.7.0 — UI Rendering, Digest, Incremental Feed, Modals, Briefing & HiDPI Chart
  * Strict CSP: zero inline style=/on*= attributes; all dynamic strings escaped via escHtml().
  */
 'use strict';
@@ -57,6 +57,75 @@ function renderWatchlistChips() {
   box.innerHTML = html;
 }
 
+function renderBlocklistChips() {
+  var box = document.getElementById('blocklist-chips');
+  if (!box) return;
+  var list = Array.isArray(state.blocklist) ? state.blocklist : [];
+  if (!list.length) {
+    box.innerHTML = '<span class="setting-hint">Минус-слова не добавлены</span>';
+    return;
+  }
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var term = list[i];
+    html += '<button type="button" class="blocklist-chip" data-block-remove="' + escHtml(term) + '" aria-label="Удалить минус-слово ' + escHtml(term) + '">✕ ' + escHtml(term) + '</button>';
+  }
+  box.innerHTML = html;
+}
+
+function applyTabOrder() {
+  var grid = document.getElementById('tabs-grid');
+  if (!grid || !Array.isArray(state.tabOrder)) return;
+  for (var i = 0; i < state.tabOrder.length; i++) {
+    var cat = state.tabOrder[i];
+    var btn = grid.querySelector('.tab[data-cat="' + cat + '"]');
+    if (btn) grid.appendChild(btn);
+  }
+}
+
+function isDefaultTabOrder(order) {
+  var def = Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
+  if (!Array.isArray(order) || order.length !== def.length) return true;
+  for (var i = 0; i < def.length; i++) {
+    if (order[i] !== def[i]) return false;
+  }
+  return true;
+}
+
+function renderTabOrderSettings() {
+  var box = document.getElementById('tab-order-list');
+  if (!box) return;
+  var order = Array.isArray(state.tabOrder) ? state.tabOrder : CATEGORIES;
+  var html = '';
+  for (var i = 0; i < order.length; i++) {
+    var cat = order[i];
+    var label = (typeof CAT_LABELS !== 'undefined' && CAT_LABELS[cat]) ? CAT_LABELS[cat] : cat;
+    html += '<div class="tab-order-item">' +
+      '<span class="tab-order-name">' + (i + 1) + '. ' + escHtml(label) + '</span>' +
+      '<div class="tab-order-btns">' +
+        '<button type="button" class="tab-move-btn" data-tab-move="' + escHtml(cat) + '" data-delta="-1"' + (i === 0 ? ' disabled' : '') + ' aria-label="Поднять рубрику ' + escHtml(label) + '">↑</button>' +
+        '<button type="button" class="tab-move-btn" data-tab-move="' + escHtml(cat) + '" data-delta="1"' + (i === order.length - 1 ? ' disabled' : '') + ' aria-label="Опустить рубрику ' + escHtml(label) + '">↓</button>' +
+      '</div>' +
+    '</div>';
+  }
+  box.innerHTML = html;
+  var resetBtn = document.getElementById('btn-reset-tab-order');
+  if (resetBtn) resetBtn.classList.toggle('is-hidden', isDefaultTabOrder(order));
+}
+
+function updateOfflinePackUI() {
+  var el = document.getElementById('offline-pack-status');
+  if (!el || typeof getOfflinePackStats !== 'function') return;
+  var stats = getOfflinePackStats();
+  if (stats.itemCount > 0) {
+    var tsHint = (stats.meta && stats.meta.ts) ? (' · ' + formatShortTime(stats.meta.ts)) : '';
+    el.textContent = 'Скачано: ' + stats.itemCount + ' ' + noun(stats.itemCount, 'статья', 'статьи', 'статей') +
+      ' (' + stats.catsCount + ' ' + noun(stats.catsCount, 'рубрика', 'рубрики', 'рубрик') + ')' + tsHint;
+  } else {
+    el.textContent = 'Офлайн-пакет пуст (0 в кэше)';
+  }
+}
+
 function updateSearchAllButton() {
   var bar = document.getElementById('search-all-bar');
   var btn = document.getElementById('btn-search-all');
@@ -100,7 +169,8 @@ function renderSourceChips() {
   for (var i = 0; i < sources.length; i++) {
     var name = sources[i];
     var muted = isMutedSource(name);
-    html += '<button type="button" class="source-chip' + (muted ? ' muted' : '') + '" data-src="' + escHtml(name) + '" aria-pressed="' + (muted ? 'true' : 'false') + '">' +
+    var ariaLbl = (muted ? 'Показать источник ' : 'Скрыть источник ') + name;
+    html += '<button type="button" class="source-chip' + (muted ? ' muted' : '') + '" data-src="' + escHtml(name) + '" aria-pressed="' + (muted ? 'true' : 'false') + '" aria-label="' + escHtml(ariaLbl) + '">' +
       (muted ? '✕ ' : '✓ ') + escHtml(name) +
     '</button>';
   }
@@ -237,11 +307,101 @@ function renderTopDigest(rankedItems) {
   return state.lastDigestIds;
 }
 
-/* ═══ MAIN FEED RENDER (Progressive 20+20+20) ═══ */
+/* ═══ MAIN FEED RENDER (Progressive 20+20+20, Incremental Append) ═══ */
+function renderCardHtml(it, idx, isTop) {
+  var bm = isBookmarked(it.id);
+  var read = isRead(it.id);
+  var isForeign = (it.lang === 'en' || !hasRussianText(it.title));
+  var translated = isForeign && hasRussianText(it.titleRu);
+  var rawTitle = (translated ? it.titleRu : it.title);
+  var displayDesc = (translated && hasRussianText(it.descRu) ? it.descRu : (it.descRu || it.desc));
+
+  var cb = detectAndCleanClickbait(rawTitle, displayDesc);
+  var displayTitle = cb.cleanTitle;
+  var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">✨ Без кликбейта</span>' : '';
+  var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">★ Ваша тема</span>' : '';
+  var catBadge = (state.globalSearchActive && it._cat)
+    ? '<span class="badge badge-cat">' + escHtml((typeof CAT_LABELS !== 'undefined' && CAT_LABELS[it._cat]) ? CAT_LABELS[it._cat] : it._cat) + '</span>'
+    : '';
+
+  var hrefUrl = escHtml(safeUrl(it.link));
+  var rawImg = it.img ? (typeof safeImgUrl === 'function' ? safeImgUrl(it.img) : safeUrl(it.img)) : '';
+  var imgUrl = (rawImg && rawImg !== '#') ? escHtml(rawImg) : '';
+  var hasCluster = it.clusterCount && it.clusterCount > 1;
+  var alsoText = (Array.isArray(it.alsoSources) && it.alsoSources.length) ? 'Сюжет: также в ' + escHtml(it.alsoSources.join(', ')) : '';
+  var toneCls = getSourceToneClass(it.src);
+  var cardCls = 'news-card' + (isTop ? ' top-card' : '') + (read ? ' is-read' : '') + (idx === state.focusedCardIdx ? ' kb-focus' : '');
+
+  return '<article class="' + cardCls + '" id="' + safeIdAttr(it.id) + '" data-card-id="' + escHtml(it.id) + '">' +
+    '<div>' +
+      '<div class="card-meta">' +
+        '<div class="card-source">' +
+          '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
+          catBadge +
+          watchBadge +
+          (hasCluster ? '<span class="badge badge-cluster">🔥 Сюжет · ' + Number(it.clusterCount) + ' ист.</span>' : '') +
+          (isForeign ? '<span class="badge badge-translated">RU Перевод</span>' : '') +
+          (read ? '<span class="badge badge-read">✓ Прочитано</span>' : '') +
+          cleanBadge +
+        '</div>' +
+        '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>' +
+      '</div>' +
+      '<div class="card-body">' +
+        '<div class="card-text">' +
+          '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-title" data-action="reader" data-id="' + escHtml(it.id) + '" data-read-id="' + escHtml(it.id) + '">' + escHtml(displayTitle) + '</a>' +
+          (displayDesc ? '<p class="card-desc">' + escHtml(displayDesc) + '</p>' : '') +
+          (alsoText ? '<div class="card-also">' + alsoText + '</div>' : '') +
+        '</div>' +
+        (imgUrl ? '<img src="' + imgUrl + '" alt="" class="card-img" loading="lazy" referrerpolicy="no-referrer" data-action="reader" data-id="' + escHtml(it.id) + '">' : '') +
+      '</div>' +
+    '</div>' +
+    '<div class="card-actions">' +
+      '<div class="actions-left">' +
+        '<button type="button" class="act" data-action="reader" data-id="' + escHtml(it.id) + '" aria-label="Быстрая сводка статьи">📖 Сводка</button>' +
+        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
+        '<button type="button" class="act" data-action="share" data-id="' + escHtml(it.id) + '" aria-label="Поделиться ссылкой">🔗</button>' +
+      '</div>' +
+      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-link" data-read-id="' + escHtml(it.id) + '">Источник ↗</a>' +
+    '</div>' +
+  '</article>';
+}
+
+function updateLoadMoreUI(total, sliceEnd) {
+  var moreWrap = document.getElementById('load-more-wrap');
+  var moreBtn = document.getElementById('btn-load-more');
+  if (!moreWrap || !moreBtn) return;
+  var remaining = total - sliceEnd;
+  if (remaining > 0) {
+    var nextChunk = Math.min(PAGE_SIZE, remaining);
+    moreBtn.textContent = 'Показать ещё ' + nextChunk + ' (осталось ' + remaining + ')';
+    moreWrap.classList.remove('is-hidden');
+  } else {
+    moreWrap.classList.add('is-hidden');
+  }
+}
+
+function appendMoreFeedCards() {
+  var feed = document.getElementById('news-feed');
+  if (!feed || !Array.isArray(state.visibleItems) || !state.visibleItems.length) return;
+  var total = state.visibleItems.length;
+  var prevEnd = Math.min(total, Math.max(PAGE_SIZE, state.renderLimit || PAGE_SIZE));
+  state.renderLimit = prevEnd + PAGE_SIZE;
+  var nextEnd = Math.min(total, state.renderLimit);
+  if (nextEnd <= prevEnd) {
+    updateLoadMoreUI(total, nextEnd);
+    return;
+  }
+  var appendHtml = '';
+  for (var i = prevEnd; i < nextEnd; i++) {
+    appendHtml += renderCardHtml(state.visibleItems[i], i, false);
+  }
+  feed.insertAdjacentHTML('beforeend', appendHtml);
+  updateLoadMoreUI(total, nextEnd);
+}
+
 function renderFeed() {
   var feed = document.getElementById('news-feed');
   var moreWrap = document.getElementById('load-more-wrap');
-  var moreBtn = document.getElementById('btn-load-more');
   if (!feed) return;
 
   updateSearchAllButton();
@@ -256,6 +416,9 @@ function renderFeed() {
   if (!isBookmarksMode) {
     if (state.mutedSources.length > 0) {
       sourceArray = sourceArray.filter(function(it) { return !isMutedSource(it.src); });
+    }
+    if (Array.isArray(state.blocklist) && state.blocklist.length > 0 && typeof matchesBlocklist === 'function') {
+      sourceArray = sourceArray.filter(function(it) { return !matchesBlocklist(it); });
     }
     if (state.hideRead) {
       sourceArray = sourceArray.filter(function(it) { return !isRead(it.id); });
@@ -279,8 +442,8 @@ function renderFeed() {
     if (isBookmarksMode && !state.query.trim()) {
       feed.innerHTML = '<div class="empty"><div class="empty-icon">⭐</div><div class="empty-title">Закладок пока нет</div><p class="empty-sub">Сохраняйте важные статьи кнопкой «☆ В закладки»</p></div>';
       updateCount('0 закладок');
-    } else if (!isBookmarksMode && !state.query.trim() && preFilterCount > 0 && (state.hideRead || state.mutedSources.length > 0)) {
-      var filterReason = (state.hideRead && state.mutedSources.length === 0)
+    } else if (!isBookmarksMode && !state.query.trim() && preFilterCount > 0 && (state.hideRead || state.mutedSources.length > 0 || (state.blocklist && state.blocklist.length > 0))) {
+      var filterReason = (state.hideRead && state.mutedSources.length === 0 && (!state.blocklist || state.blocklist.length === 0))
         ? 'Все новости в рубрике уже прочитаны'
         : 'Все новости скрыты активными фильтрами';
       feed.innerHTML = '<div class="empty"><div class="empty-icon">✓</div><div class="empty-title">' + filterReason + '</div><p class="empty-sub">Вы можете сбросить фильтры и вернуть полную ленту</p><div class="empty-actions"><button type="button" class="btn-primary" data-action="reset-filters">Показать все</button></div></div>';
@@ -320,75 +483,11 @@ function renderFeed() {
 
   var html = '';
   for (var i = 0; i < sliceEnd; i++) {
-    var it = feedItems[i];
-    var bm = isBookmarked(it.id);
-    var read = isRead(it.id);
     var top = (state.sort === 'hot' && i === 0 && !state.query.trim() && !state.globalSearchActive);
-    var isForeign = (it.lang === 'en' || !hasRussianText(it.title));
-    var translated = isForeign && hasRussianText(it.titleRu);
-    var rawTitle = (translated ? it.titleRu : it.title);
-    var displayDesc = (translated && hasRussianText(it.descRu) ? it.descRu : (it.descRu || it.desc));
-
-    var cb = detectAndCleanClickbait(rawTitle, displayDesc);
-    var displayTitle = cb.cleanTitle;
-    var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">✨ Без кликбейта</span>' : '';
-    var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">★ Ваша тема</span>' : '';
-    var catBadge = (state.globalSearchActive && it._cat)
-      ? '<span class="badge badge-cat">' + escHtml((typeof CAT_LABELS !== 'undefined' && CAT_LABELS[it._cat]) ? CAT_LABELS[it._cat] : it._cat) + '</span>'
-      : '';
-
-    var hrefUrl = escHtml(safeUrl(it.link));
-    var imgUrl = it.img ? escHtml(safeUrl(it.img)) : '';
-    var hasCluster = it.clusterCount && it.clusterCount > 1;
-    var alsoText = (Array.isArray(it.alsoSources) && it.alsoSources.length) ? 'Сюжет: также в ' + escHtml(it.alsoSources.join(', ')) : '';
-    var toneCls = getSourceToneClass(it.src);
-    var cardCls = 'news-card' + (top ? ' top-card' : '') + (read ? ' is-read' : '') + (i === state.focusedCardIdx ? ' kb-focus' : '');
-
-    html += '<article class="' + cardCls + '" id="' + safeIdAttr(it.id) + '" data-card-id="' + escHtml(it.id) + '">' +
-      '<div>' +
-        '<div class="card-meta">' +
-          '<div class="card-source">' +
-            '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
-            catBadge +
-            watchBadge +
-            (hasCluster ? '<span class="badge badge-cluster">🔥 Сюжет · ' + Number(it.clusterCount) + ' ист.</span>' : '') +
-            (isForeign ? '<span class="badge badge-translated">RU Перевод</span>' : '') +
-            (read ? '<span class="badge badge-read">✓ Прочитано</span>' : '') +
-            cleanBadge +
-          '</div>' +
-          '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="card-text">' +
-            '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-title" data-action="reader" data-id="' + escHtml(it.id) + '" data-read-id="' + escHtml(it.id) + '">' + escHtml(displayTitle) + '</a>' +
-            (displayDesc ? '<p class="card-desc">' + escHtml(displayDesc) + '</p>' : '') +
-            (alsoText ? '<div class="card-also">' + alsoText + '</div>' : '') +
-          '</div>' +
-          (imgUrl && imgUrl !== '#' ? '<img src="' + imgUrl + '" alt="" class="card-img" loading="lazy" referrerpolicy="no-referrer" data-action="reader" data-id="' + escHtml(it.id) + '">' : '') +
-        '</div>' +
-      '</div>' +
-      '<div class="card-actions">' +
-        '<div class="actions-left">' +
-          '<button type="button" class="act" data-action="reader" data-id="' + escHtml(it.id) + '" aria-label="Быстрая сводка статьи">📖 Сводка</button>' +
-          '<button type="button" class="act' + (bm ? ' active' : '') + '" data-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
-          '<button type="button" class="act" data-action="share" data-id="' + escHtml(it.id) + '" aria-label="Поделиться ссылкой">🔗</button>' +
-        '</div>' +
-        '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-link" data-read-id="' + escHtml(it.id) + '">Источник ↗</a>' +
-      '</div>' +
-    '</article>';
+    html += renderCardHtml(feedItems[i], i, top);
   }
   feed.innerHTML = html;
-
-  if (moreWrap && moreBtn) {
-    var remaining = total - sliceEnd;
-    if (remaining > 0) {
-      var nextChunk = Math.min(PAGE_SIZE, remaining);
-      moreBtn.textContent = 'Показать ещё ' + nextChunk + ' (осталось ' + remaining + ')';
-      moreWrap.classList.remove('is-hidden');
-    } else {
-      moreWrap.classList.add('is-hidden');
-    }
-  }
+  updateLoadMoreUI(total, sliceEnd);
 }
 
 /* ═══ READER MODAL ═══ */
@@ -430,7 +529,9 @@ function openReaderModal(id, contextIds) {
     ]).then(function(res) {
       if (hasRussianText(res[0])) it.titleRu = res[0];
       if (hasRussianText(res[1])) it.fullTextRu = res[1];
-      if (state.readerItemId === it.id && state.readerLang === 'ru') renderReaderModal(it);
+      if (state.readerItemId === it.id && state.readerLang === 'ru') {
+        updateReaderTranslatedFields(it);
+      }
     });
   }
 }
@@ -444,10 +545,48 @@ function navigateReader(delta) {
   openReaderModal(nextId, state.readerContextIds);
 }
 
+function renderReaderTldr(tldrEl, it, lang) {
+  if (!tldrEl) return;
+  var facts = extractThreeFacts(it, lang);
+  if (facts.length > 0) {
+    var tldrHtml = '<div class="tldr-box">' +
+      '<div class="tldr-head"><span class="tldr-badge">⚡ 3 главных факта</span><span class="tldr-time">Чтение за 15 секунд</span></div>' +
+      '<div class="tldr-items">';
+    for (var f = 0; f < facts.length; f++) {
+      tldrHtml += '<div class="tldr-item"><span class="tldr-num">' + facts[f].num + '</span>' +
+        '<div class="tldr-content"><div class="tldr-label">' + escHtml(facts[f].label) + '</div><div class="tldr-text">' + escHtml(facts[f].text) + '</div></div></div>';
+    }
+    tldrHtml += '</div></div>';
+    tldrEl.innerHTML = tldrHtml;
+    tldrEl.classList.remove('is-hidden');
+  } else {
+    tldrEl.innerHTML = '';
+    tldrEl.classList.add('is-hidden');
+  }
+}
+
+function updateReaderTranslatedFields(it) {
+  var titleEl = document.getElementById('reader-title');
+  var tldrEl = document.getElementById('reader-tldr');
+  var bodyEl = document.getElementById('reader-body');
+  if (!titleEl || !bodyEl) return;
+
+  var titleTxt = hasRussianText(it.titleRu) ? it.titleRu : it.title;
+  var bodyTxt = hasRussianText(it.fullTextRu)
+    ? it.fullTextRu
+    : (hasRussianText(it.descRu) ? it.descRu : (it.fullText || it.desc || ''));
+  var cb = detectAndCleanClickbait(titleTxt, bodyTxt);
+
+  titleEl.textContent = cb.cleanTitle;
+  renderReaderTldr(tldrEl, it, state.readerLang);
+  bodyEl.textContent = bodyTxt;
+}
+
 function renderReaderModal(it) {
   var metaEl = document.getElementById('reader-meta');
   var titleEl = document.getElementById('reader-title');
   var tldrEl = document.getElementById('reader-tldr');
+  var perspEl = document.getElementById('reader-perspectives');
   var tlEl = document.getElementById('reader-timeline');
   var bodyEl = document.getElementById('reader-body');
   var vpnEl = document.getElementById('reader-vpn-note');
@@ -496,34 +635,53 @@ function renderReaderModal(it) {
   if (nextBtn) nextBtn.disabled = !(ctxLen > 0 && ctxIdx >= 0 && ctxIdx < ctxLen - 1);
 
   titleEl.textContent = cb.cleanTitle;
+  renderReaderTldr(tldrEl, it, state.readerLang);
 
-  if (tldrEl) {
-    var facts = extractThreeFacts(it, state.readerLang);
-    if (facts.length > 0) {
-      var tldrHtml = '<div class="tldr-box">' +
-        '<div class="tldr-head"><span class="tldr-badge">⚡ 3 главных факта</span><span class="tldr-time">Чтение за 15 секунд</span></div>' +
-        '<div class="tldr-items">';
-      for (var f = 0; f < facts.length; f++) {
-        tldrHtml += '<div class="tldr-item"><span class="tldr-num">' + facts[f].num + '</span>' +
-          '<div class="tldr-content"><div class="tldr-label">' + escHtml(facts[f].label) + '</div><div class="tldr-text">' + escHtml(facts[f].text) + '</div></div></div>';
+  var activePool = state.globalSearchActive
+    ? state.globalSearchItems
+    : (state.sort === 'bookmarks' ? state.bookmarks : state.items);
+  var timeline = buildStoryTimeline(it, activePool);
+
+  if (perspEl) {
+    var perspList = (Array.isArray(it.clusterItems) && it.clusterItems.length >= 2)
+      ? it.clusterItems
+      : (timeline.length >= 2 ? timeline : []);
+    if (perspList.length >= 2) {
+      var pHtml = '<div class="perspectives-box">' +
+        '<div class="perspectives-head"><span class="perspectives-badge">⚖️ Как об этом пишут разные СМИ</span><span class="perspectives-count">' + perspList.length + ' ист.</span></div>' +
+        '<div class="perspectives-grid">';
+      for (var pi = 0; pi < Math.min(4, perspList.length); pi++) {
+        var pItem = perspList[pi];
+        var pSrc = pItem.src || it.src;
+        var pTone = getSourceToneClass(pSrc);
+        var pTitle = pItem.title || it.titleRu || it.title;
+        var pLink = safeUrl(pItem.link);
+        var pTime = pItem.date ? relTime(pItem.date) : (pItem.time || '');
+        pHtml += '<div class="perspective-card">' +
+          '<div class="perspective-meta"><span class="badge badge-source ' + pTone + '">' + escHtml(pSrc) + '</span>' +
+          (pTime ? '<span class="perspective-time">' + escHtml(pTime) + '</span>' : '') +
+          '</div>' +
+          (pLink !== '#'
+            ? '<a href="' + escHtml(pLink) + '" target="_blank" rel="noopener noreferrer" class="perspective-title">' + escHtml(pTitle) + ' ↗</a>'
+            : '<div class="perspective-title">' + escHtml(pTitle) + '</div>') +
+        '</div>';
       }
-      tldrHtml += '</div></div>';
-      tldrEl.innerHTML = tldrHtml;
-      tldrEl.classList.remove('is-hidden');
+      pHtml += '</div></div>';
+      perspEl.innerHTML = pHtml;
+      perspEl.classList.remove('is-hidden');
     } else {
-      tldrEl.innerHTML = '';
-      tldrEl.classList.add('is-hidden');
+      perspEl.innerHTML = '';
+      perspEl.classList.add('is-hidden');
     }
   }
 
   if (tlEl) {
-    var timeline = buildStoryTimeline(it, state.items);
     if (timeline.length > 0) {
       var tlHtml = '<div class="timeline-box">' +
         '<div class="timeline-head"><span class="timeline-badge">⏱ Хроника сюжета</span><span class="timeline-count">' + timeline.length + ' ' + noun(timeline.length, 'этап', 'этапа', 'этапов') + ' развития</span></div>' +
         '<div class="timeline-items">';
       for (var t = 0; t < timeline.length; t++) {
-        var tlLink = timeline[t].link && timeline[t].link !== '#' ? escHtml(timeline[t].link) : '';
+        var tlLink = timeline[t].link && timeline[t].link !== '#' ? escHtml(safeUrl(timeline[t].link)) : '';
         var tlTitleHtml = tlLink
           ? '<a href="' + tlLink + '" target="_blank" rel="noopener noreferrer" class="timeline-link">' + escHtml(timeline[t].title) + ' ↗</a>'
           : escHtml(timeline[t].title);
@@ -560,6 +718,94 @@ function renderReaderModal(it) {
   }
 }
 
+/* ═══ SMART BRIEFING MODAL (Дайджест за 60 секунд) ═══ */
+function renderBriefingModal() {
+  var bodyEl = document.getElementById('briefing-body');
+  var actEl = document.getElementById('briefing-actions');
+  var sumEl = document.getElementById('briefing-widgets-summary');
+  var progEl = document.getElementById('briefing-progress');
+  var counterEl = document.getElementById('briefing-counter');
+  var prevBtn = document.getElementById('briefing-prev');
+  var nextBtn = document.getElementById('briefing-next');
+  if (!bodyEl) return;
+
+  if (sumEl) {
+    var parts = [];
+    if (state.currency && state.currency.USD && state.currency.EUR) {
+      parts.push('$ ' + Number(state.currency.USD.value).toFixed(1) + ' · € ' + Number(state.currency.EUR.value).toFixed(1));
+    }
+    if (state.weather) {
+      var wInfo = weatherIconAndDesc(state.weather.code);
+      parts.push(wInfo.ic + ' ' + (state.weather.temp > 0 ? '+' : '') + state.weather.temp + '° ' + (state.weather.city || 'Москва'));
+    }
+    sumEl.textContent = parts.join('  |  ') || 'Главные события по всем рубрикам';
+  }
+
+  var slides = Array.isArray(state.briefingSlides) ? state.briefingSlides : [];
+  if (!slides.length) {
+    if (progEl) { progEl.max = 1; progEl.value = 0; }
+    if (counterEl) counterEl.textContent = '0 / 0';
+    if (prevBtn) prevBtn.disabled = true;
+    if (nextBtn) nextBtn.disabled = true;
+    bodyEl.innerHTML = '<div class="empty"><div class="empty-icon">⚡</div><div class="empty-title">Нет статей для дайджеста</div><p class="empty-sub">Обновите ленту или скачайте офлайн-пакет</p></div>';
+    if (actEl) actEl.innerHTML = '';
+    return;
+  }
+
+  var idx = Math.max(0, Math.min(slides.length - 1, state.briefingIdx || 0));
+  state.briefingIdx = idx;
+  var slide = slides[idx];
+  var it = slide.item;
+  var catLabel = (typeof CAT_LABELS !== 'undefined' && CAT_LABELS[slide.cat]) ? CAT_LABELS[slide.cat] : slide.cat;
+
+  if (progEl) {
+    progEl.max = slides.length;
+    progEl.value = idx + 1;
+  }
+  if (counterEl) counterEl.textContent = (idx + 1) + ' / ' + slides.length;
+  if (prevBtn) prevBtn.disabled = (idx <= 0);
+  if (nextBtn) nextBtn.disabled = (idx >= slides.length - 1);
+
+  var isForeign = (it.lang === 'en' || !hasRussianText(it.title));
+  var titleTxt = (isForeign && hasRussianText(it.titleRu)) ? it.titleRu : it.title;
+  var descTxt = (isForeign && hasRussianText(it.descRu)) ? it.descRu : (it.descRu || it.desc || '');
+  var cb = detectAndCleanClickbait(titleTxt, descTxt);
+  var toneCls = getSourceToneClass(it.src);
+  var facts = extractThreeFacts(it, 'ru');
+
+  var factsHtml = '';
+  if (facts.length > 0) {
+    factsHtml = '<div class="tldr-box"><div class="tldr-items">';
+    for (var f = 0; f < facts.length; f++) {
+      factsHtml += '<div class="tldr-item"><span class="tldr-num">' + facts[f].num + '</span>' +
+        '<div class="tldr-content"><div class="tldr-label">' + escHtml(facts[f].label) + '</div><div class="tldr-text">' + escHtml(facts[f].text) + '</div></div></div>';
+    }
+    factsHtml += '</div></div>';
+  }
+
+  var bHtml = '<div class="briefing-slide-meta">' +
+    '<span class="badge badge-cat">' + escHtml(catLabel) + '</span>' +
+    '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
+    '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>' +
+  '</div>' +
+  '<h4 class="briefing-slide-title">' + escHtml(cb.cleanTitle) + '</h4>' +
+  factsHtml +
+  (descTxt ? '<p class="briefing-slide-desc">' + escHtml(descTxt) + '</p>' : '');
+
+  bodyEl.innerHTML = bHtml;
+
+  if (actEl) {
+    var hrefUrl = escHtml(safeUrl(it.link));
+    var bm = isBookmarked(it.id);
+    actEl.innerHTML =
+      '<div class="actions-left">' +
+        '<button type="button" class="act" data-briefing-action="open-reader" data-id="' + escHtml(it.id) + '">📖 Подробнее</button>' +
+        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-briefing-action="bookmark" data-id="' + escHtml(it.id) + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
+      '</div>' +
+      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="btn-primary">Источник ↗</a>';
+  }
+}
+
 /* ═══ RATES & WEATHER MODALS ═══ */
 function renderRatesModal() {
   var body = document.getElementById('rates-body');
@@ -580,8 +826,8 @@ function renderRatesModal() {
       var diff = Number.isFinite(prev) ? (val - prev) : 0;
       var activeCls = (state.selectedCur === r.key) ? 'rate-row active' : 'rate-row';
       var diffCls = diff > 0 ? 'rate-diff-up' : (diff < 0 ? 'rate-diff-down' : 'rate-diff-flat');
-      h += '<tr class="' + activeCls + '" data-cur="' + r.key + '" tabindex="0" role="button" aria-label="Показать график ' + r.label + '">' +
-        '<td><span class="cur-sym">' + r.sym + '</span>' + r.label + '</td>' +
+      h += '<tr class="' + activeCls + '" data-cur="' + r.key + '">' +
+        '<td><button type="button" class="rate-row-btn" data-cur="' + r.key + '" aria-pressed="' + (state.selectedCur === r.key ? 'true' : 'false') + '" aria-label="Показать график ' + r.label + '"><span class="cur-sym">' + r.sym + '</span>' + r.label + '</button></td>' +
         '<td><b>' + val.toFixed(2) + ' ₽</b></td>' +
         '<td class="rate-diff ' + diffCls + '">' + (diff > 0 ? '+' : '') + diff.toFixed(2) + '</td>' +
       '</tr>';
@@ -743,6 +989,10 @@ function closeModal(id) {
       if (typeof renderFeed === 'function') renderFeed();
     }
   }
+  if (!hasOpenModal() && state.pendingSwReload) {
+    state.pendingSwReload = false;
+    window.location.reload();
+  }
 }
 
 function closeAllModals() {
@@ -758,6 +1008,10 @@ function closeAllModals() {
       state.pendingReadRerender = false;
       if (typeof renderFeed === 'function') renderFeed();
     }
+  }
+  if (!hasOpenModal() && state.pendingSwReload) {
+    state.pendingSwReload = false;
+    window.location.reload();
   }
 }
 
@@ -788,9 +1042,9 @@ function initAutoCompactHeader() {
       var now = Date.now();
       var y = window.pageYOffset || document.documentElement.scrollTop || 0;
       var si = document.getElementById('search-input');
-      var searchFocused = (si && document.activeElement === si) || Boolean(state.query.trim());
+      var searchFocused = Boolean(si && document.activeElement === si);
 
-      // Always expand near top, while searching, or when a modal is open
+      // Always expand near top, while search input has active focus, or when a modal is open
       if (y < 36 || searchFocused || hasOpenModal()) {
         setCompact(false, y);
         anchorY = y;

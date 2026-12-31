@@ -33,12 +33,15 @@ jobs:
       - name: Install Pinned Dependencies Safely
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Run pipeline unit tests
+        run: node --test tests/fetch-feeds.test.js
+
       - name: Fetch previous public snapshot read-only for translation cache reuse
         run: |
           mkdir -p data
           curl -fsSL --max-time 15 "https://thathouroff-create.github.io/news-ai/data/latest.json" -o data/latest.json || rm -f data/latest.json
 
-      - name: Fetch Feeds & Build v4.6 Split Snapshots
+      - name: Fetch Feeds & Build v4.7 Split Snapshots
         run: node fetch-feeds.js
 
       - name: Upload verified snapshot artifact
@@ -72,15 +75,15 @@ jobs:
       - name: Validate snapshot integrity and schema
         run: |
           python3 - <<'PY'
-          import json, os, sys
+          import json, math, os, sys
           p = 'incoming/latest.json'
           size = os.path.getsize(p)
           if size < 1000 or size > 3_500_000:
               sys.exit(f'Unexpected snapshot size: {size} bytes')
           with open(p, 'r', encoding='utf-8') as f:
               d = json.load(f)
-          assert isinstance(d, dict) and d.get('version') == '4.6', 'Invalid version'
-          assert isinstance(d.get('ts'), (int, float)), 'Invalid ts'
+          assert isinstance(d, dict) and d.get('version') == '4.7', 'Invalid version'
+          assert isinstance(d.get('ts'), (int, float)) and math.isfinite(d['ts']), 'Invalid ts'
           data = d.get('data')
           assert isinstance(data, dict) and len(data.get('ALL', [])) > 0, 'Empty ALL category'
           for cat in ('ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'):
@@ -88,12 +91,23 @@ jobs:
               assert os.path.exists(cp), f'Missing split file {cp}'
               with open(cp, 'r', encoding='utf-8') as cf:
                   cd = json.load(cf)
-              assert cd.get('version') == '4.6' and isinstance(cd.get('items'), list), f'Invalid {cp}'
+              assert cd.get('version') == '4.7' and isinstance(cd.get('items'), list), f'Invalid {cp}'
+              assert len(cd['items']) >= 5, f'Too few items in {cp}: {len(cd["items"])}'
+              for idx, it in enumerate(cd['items']):
+                  assert isinstance(it, dict), f'{cp}[{idx}] not dict'
+                  assert isinstance(it.get('id'), str) and len(it['id']) > 0, f'{cp}[{idx}] bad id'
+                  assert isinstance(it.get('title'), str) and len(it['title']) > 0, f'{cp}[{idx}] bad title'
+                  link = it.get('link')
+                  assert isinstance(link, str) and (link.startswith('http://') or link.startswith('https://')), f'{cp}[{idx}] bad link'
+                  dt = it.get('date')
+                  assert isinstance(dt, (int, float)) and math.isfinite(dt), f'{cp}[{idx}] bad date'
+                  if 'img' in it and it['img'] is not None:
+                      assert isinstance(it['img'], str) and it['img'].startswith('https://'), f'{cp}[{idx}] bad img'
           assert os.path.exists('incoming/meta.json'), 'Missing meta.json'
           with open('incoming/meta.json', 'r', encoding='utf-8') as mf:
               md = json.load(mf)
-          assert md.get('version') == '4.6' and isinstance(md.get('categories'), list), 'Invalid meta.json'
-          print(f'Validated v4.6 split snapshots OK: latest={size} bytes, ALL={len(data["ALL"])}, AI={len(data.get("AI", []))}, SPACE={len(data.get("SPACE", []))}')
+          assert md.get('version') == '4.7' and isinstance(md.get('categories'), list), 'Invalid meta.json'
+          print(f'Validated v4.7 split snapshots OK: latest={size} bytes, ALL={len(data["ALL"])}, AI={len(data.get("AI", []))}, SPACE={len(data.get("SPACE", []))}')
           PY
           mkdir -p data
           for f in meta.json latest.json ALL.json WORLD.json TECH.json ECONOMY.json SCIENCE.json GAMES.json AI.json SPACE.json; do
@@ -113,7 +127,7 @@ jobs:
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "Automated v4.6 feed update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          git commit -m "Automated v4.7 feed update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
           AUTH_B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$AUTH_B64"

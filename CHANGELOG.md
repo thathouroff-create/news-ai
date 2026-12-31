@@ -1,5 +1,27 @@
 # 📋 News AI — История изменений (`CHANGELOG.md`)
 
+## [4.7.0] — 2026-12-31
+### 🚀 Офлайн-пакет с очисткой, Дайджест 60с, Сравнение СМИ, Минус-слова и Единое ядро
+- **Офлайн-пакет («Читать в дороге») с полным удалением (`index.html`, `js/storage.js`, `js/ui.js`, `js/app.js`, `sw.js`):**
+  - Добавлены кнопки `#btn-offline-pack-download` («📥 Скачать все рубрики») и `#btn-offline-pack-clear` («🗑 Удалить офлайн-статьи»), а также индикатор `#offline-pack-status`.
+  - `downloadOfflinePack()` параллельно загружает `data/meta.json` и все 8 `data/<CAT>.json` в `localStorage` (`fc_<CAT>`) и `CacheStorage`, сохраняя сводку в `news_offline_pack_meta`.
+  - `clearOfflinePack()` удаляет все `fc_*` и `news_offline_pack_meta` из `localStorage`, удаляет все `/data/*.json` из `CacheStorage` и отправляет `CLEAR_OFFLINE_DATA` в Service Worker, сохраняя закладки (`news_bm`), историю чтения, настройки и статические ассеты.
+- **Дайджест за 60 секунд (`#btn-briefing`, `#briefing-modal`) и Сравнение СМИ (`#reader-perspectives`):**
+  - Добавлена кнопка `#btn-briefing` в шапке и слайдер-модалка `#briefing-modal` с прогресс-баром `<progress id="briefing-progress">`, курсами/погодой и главной статьёй из каждой рубрики по порядку `state.tabOrder`.
+  - В `#reader-modal` добавлен блок `#reader-perspectives` («⚖️ Как об этом пишут разные СМИ») для сопоставления заголовков кластера рядом.
+- **Минус-слова (`news_blocklist`), Порядок рубрик (`news_tab_order`) и Watchlist:**
+  - Добавлен чёрный список тем (`#blocklist-input`, `#btn-blocklist-add`, `#blocklist-chips`, до 15×40 симв.) и настройка порядка рубрик (`#tab-order-list`, `#btn-reset-tab-order`).
+  - `buildWordStartRegex()` в `js/ranking.js` проверяет совпадения Watchlist и Blocklist от 4 символов по началу слова (исключая ложные срабатывания внутри дефисных слов вроде `ва-банк`).
+  - `loadDedupDigest()` теперь по умолчанию `true` (при отсутствии ключа `news_dedup_digest`).
+- **Единое ядро (`js/shared-core.js`), Zero-FOUC (`js/theme-boot.js`) и Производительность:**
+  - Создан UMD-модуль `js/shared-core.js` (`window.NewsShared` / `module.exports`) с общими `CATEGORIES`, `CAT_LABELS` (`Сводка`, `Техно`, `Бизнес`), `FEEDS`, 53-битным `makeId` (`cyrb53`), `decodeHtmlEntities` (с `String.fromCodePoint`), `safeParseDate`, `canonicalizeUrl`, `STOPWORDS` и `normalizeEntities`.
+  - Инициализация темы вынесена в `js/theme-boot.js` в `<head>`; удалены внешние `<link rel="preconnect">`; добавлены `safeImgUrl()` (`https:` для внешних изображений), округление координат погоды до 2 знаков, инкрементальный `#btn-load-more` без перестройки существующих карточек, Schwartzian-сортировка в `rankAndDiversify()` и отложенный `#pwa-install-banner`.
+  - Улучшены `splitSentences()` (защита сокращений `г.`, `им.`, `млн.`, `т.д.`, инициалов без lookbehind), `extractThreeFacts()` (первый факт берётся из уникального предложения текста, а не дубля заголовка; кириллические единицы измерения), кликбейт-очистка при автопереводе, скролл-память `${cat}:${sort}` с `cancelAnimationFrame`, PTR/мультитач-защита и `data/sample.json` для `localhost`.
+- **Бэкенд `fetch-feeds.js` v4.7, `sw.js` `v4.7.0`, Иконки и CI (`update-feeds.yml`):**
+  - Обновлён порядок живых лент `Коммерсантъ` (`news.xml` -> `main.xml`) и `Ведомости` (`news` -> `issue`), полностью удалён `Интерфакс`.
+  - Исправлен `prevTransMap` (двойное индексирование по `id` и `canonicalizeUrl(link)` + проверка `fullTextRu`), добавлено чанкование fallback-перевода (`<=420` симв.), анти-магнитная кластеризация (`minSize <= 3`, `matched.date = max(date)`), адаптивные квоты источников (`>=4` на источник), компактные поля (`fullText`/`fullTextRu` <= 780, EN `fullText` <= 650) и контракт `'4.7'`.
+  - `sw.js` переведён на Cache-First для версионированной статики, `manifest.json` на `start_url: "./"`, исправлен `icons/icon.svg` (`<filter id="glowBlur">`), сжаты `icon-maskable-*.png` (< 26 КБ), а в `update-feeds.yml` добавлены `node --test tests/fetch-feeds.test.js` и строгая проверка всех 8 рубрик.
+
 ## [4.6.0] — 2026-12-31
 ### 🚀 Мгновенное чтение по клику, глобальный поиск, персональные темы и Safari/AppSec-харденинг
 - **Клик по заголовку / картинке -> Сводка (`js/ui.js`, `js/app.js`, `styles.css`):** обычный левый клик по заголовку `.card-title` и картинке `.card-img` открывает встроенный режим чтения `#reader-modal`; `Ctrl`/`Cmd`/`Shift`/средний клик и кнопка `Источник ↗` открывают оригинальную статью во внешней вкладке.

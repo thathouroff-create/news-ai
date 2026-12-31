@@ -11,6 +11,7 @@
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#09090b" id="meta-theme-color">
+  <script src="js/theme-boot.js?v=4.7.0"></script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,9 +19,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 
-  <link rel="preconnect" href="https://www.cbr-xml-daily.ru">
-  <link rel="preconnect" href="https://api.open-meteo.com">
-  <link rel="stylesheet" href="styles.css?v=4.6.0">
+  <link rel="stylesheet" href="styles.css?v=4.7.0">
 </head>
 <body>
 
@@ -39,6 +38,9 @@
             <span class="cur cur-eur">€ —</span>
           </button>
           <button type="button" class="pill" id="weather-pill" aria-label="Подробный прогноз погоды">⛅ —°</button>
+          <button type="button" class="icon-btn" id="btn-briefing" aria-label="Дайджест за 60 секунд" title="Дайджест за 60 секунд">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </button>
           <button type="button" class="icon-btn" id="btn-refresh" aria-label="Обновить текущую рубрику" title="Обновить (R)">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
           </button>
@@ -53,7 +55,7 @@
         <div class="header-controls-inner">
         <div class="search-bar">
           <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" id="search-input" class="search-input" placeholder="Поиск по новостям и источникам…" autocomplete="off" enterkeyhint="search" aria-label="Поиск новостей">
+          <input type="search" id="search-input" class="search-input" placeholder="Поиск новостей…" autocomplete="off" enterkeyhint="search" aria-label="Поиск новостей">
           <kbd class="search-kbd" id="search-kbd" aria-hidden="true">/</kbd>
           <button type="button" id="search-clear" class="search-clear" aria-label="Очистить поиск">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -127,7 +129,7 @@
     </div>
   </main>
 
-  <!-- PWA Install Banner (Mobile only) -->
+  <!-- PWA Install Banner (Mobile only, deferred until scroll/interaction) -->
   <aside class="pwa-banner" id="pwa-install-banner" role="region" aria-label="Установка приложения">
     <div class="pwa-banner-body">
       <div class="pwa-icon" aria-hidden="true">📲</div>
@@ -184,12 +186,34 @@
       </div>
       <h3 class="reader-title" id="reader-title"></h3>
       <div id="reader-tldr" class="reader-tldr-wrap"></div>
+      <div id="reader-perspectives" class="reader-perspectives is-hidden"></div>
       <div id="reader-timeline" class="reader-timeline-wrap is-hidden"></div>
       <div class="reader-body" id="reader-body"></div>
       <div class="reader-vpn-note is-hidden" id="reader-vpn-note">
         🌐 Источник может ограничивать прямой доступ из РФ без VPN. Вы читаете сохранённую сводку News AI.
       </div>
       <div class="reader-actions" id="reader-actions"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Smart Briefing (Дайджест за 60 секунд) -->
+  <div class="modal-overlay" id="briefing-modal" role="dialog" aria-modal="true" aria-labelledby="briefing-modal-title">
+    <div class="modal modal-reader modal-briefing">
+      <div class="modal-head">
+        <div class="briefing-head-text">
+          <h3 id="briefing-modal-title">⚡ Дайджест за 60 секунд</h3>
+          <div class="briefing-widgets-summary" id="briefing-widgets-summary"></div>
+        </div>
+        <button type="button" class="modal-x" data-close-modal="briefing-modal" aria-label="Закрыть дайджест">✕</button>
+      </div>
+      <progress class="briefing-progress" id="briefing-progress" value="1" max="8" aria-label="Прогресс дайджеста"></progress>
+      <div class="reader-nav-bar" id="briefing-nav-bar">
+        <button type="button" class="reader-nav-btn" id="briefing-prev" aria-label="Предыдущий слайд">←</button>
+        <span class="reader-counter" id="briefing-counter">1 / 1</span>
+        <button type="button" class="reader-nav-btn" id="briefing-next" aria-label="Следующий слайд">→</button>
+      </div>
+      <div id="briefing-body" class="briefing-body"></div>
+      <div class="reader-actions" id="briefing-actions"></div>
     </div>
   </div>
 
@@ -237,7 +261,7 @@
           <div class="setting-title">Не дублировать Топ-5 в ленте</div>
           <div class="setting-hint">Скрывать статьи из блока Топ-5 в основном потоке</div>
         </div>
-        <button type="button" class="toggle-btn" id="btn-toggle-dedup-digest" role="switch" aria-checked="false" aria-label="Не дублировать Топ-5 в ленте"></button>
+        <button type="button" class="toggle-btn" id="btn-toggle-dedup-digest" role="switch" aria-checked="true" aria-label="Не дублировать Топ-5 в ленте"></button>
       </div>
       <div class="setting setting-stack">
         <div>
@@ -251,6 +275,27 @@
         <div class="watchlist-chips" id="watchlist-chips"></div>
       </div>
       <div class="setting setting-stack">
+        <div>
+          <div class="setting-title">Минус-слова (Скрыть темы)</div>
+          <div class="setting-hint">Скрывает статьи с нежелательными темами из ленты (до 15)</div>
+        </div>
+        <div class="watchlist-row">
+          <input type="text" id="blocklist-input" class="watchlist-input" maxlength="40" placeholder="Например: спойлер, сериал" autocomplete="off" aria-label="Добавить минус-слово">
+          <button type="button" class="btn-secondary btn-sm" id="btn-blocklist-add">Скрыть</button>
+        </div>
+        <div class="watchlist-chips" id="blocklist-chips"></div>
+      </div>
+      <div class="setting setting-stack">
+        <div class="setting-head-row">
+          <div>
+            <div class="setting-title">Порядок рубрик («Моя сводка»)</div>
+            <div class="setting-hint">Настройте порядок вкладок и слайдов дайджеста</div>
+          </div>
+          <button type="button" class="btn-link is-hidden" id="btn-reset-tab-order">Сбросить</button>
+        </div>
+        <div class="tab-order-list" id="tab-order-list"></div>
+      </div>
+      <div class="setting setting-stack">
         <div class="setting-head-row">
           <div>
             <div class="setting-title">Источники новостей</div>
@@ -259,6 +304,16 @@
           <button type="button" class="btn-link is-hidden" id="btn-reset-sources">Показать все</button>
         </div>
         <div class="source-chips" id="source-chips"></div>
+      </div>
+      <div class="setting setting-stack">
+        <div>
+          <div class="setting-title">Офлайн-пакет («Читать в дороге»)</div>
+          <div class="setting-hint" id="offline-pack-status">Проверка кэша…</div>
+        </div>
+        <div class="offline-pack-actions">
+          <button type="button" class="btn-secondary btn-sm" id="btn-offline-pack-download">📥 Скачать все рубрики</button>
+          <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="btn-offline-pack-clear">🗑 Удалить офлайн-статьи</button>
+        </div>
       </div>
       <div class="setting">
         <div>
@@ -284,10 +339,11 @@
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/core.js?v=4.6.0"></script>
-  <script src="js/storage.js?v=4.6.0" defer></script>
-  <script src="js/ranking.js?v=4.6.0" defer></script>
-  <script src="js/ui.js?v=4.6.0" defer></script>
-  <script src="js/app.js?v=4.6.0" defer></script>
+  <script src="js/shared-core.js?v=4.7.0" defer></script>
+  <script src="js/core.js?v=4.7.0" defer></script>
+  <script src="js/storage.js?v=4.7.0" defer></script>
+  <script src="js/ranking.js?v=4.7.0" defer></script>
+  <script src="js/ui.js?v=4.7.0" defer></script>
+  <script src="js/app.js?v=4.7.0" defer></script>
 </body>
 </html>
