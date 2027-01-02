@@ -543,7 +543,19 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 
 /* Narrow Phone Safeguards (320px - 380px) */
 @media(max-width:520px){
-  .brand-group .feed-count{display:none}
+  .brand-group{gap:6px}
+  .brand-group .feed-count{
+    font-size:0;padding:0;border:0;background:transparent;display:inline-flex;align-items:center;
+  }
+  .brand-group .feed-count[data-num]::after{
+    content:attr(data-num);
+    font-size:10.5px;font-weight:800;line-height:1;
+    color:var(--c-text2);
+    padding:4px 7px;border-radius:999px;
+    background:var(--c-surface);border:1px solid var(--c-border);
+    white-space:nowrap;
+  }
+  .brand-group .feed-count:not([data-num]){display:none}
 }
 @media(max-width:380px){
   .brand-name{display:none}
@@ -607,9 +619,6 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
   width:36px;height:36px;border-radius:9px;display:grid;place-items:center;flex-shrink:0;
 }
 .pwa-close:hover{color:var(--c-text);background:var(--c-surface2)}
-@media(max-width:520px){
-  .brand-group .feed-count{display:none}
-}
 @media(max-width:380px){
   .pwa-icon{display:none}
   .pwa-banner{padding:9px 12px;gap:6px;flex-wrap:wrap}
@@ -681,9 +690,24 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 .weather-stat-val{font-size:1.25rem;font-weight:800;color:var(--c-text)}
 .weather-stat-lbl{font-size:.7rem;color:var(--c-text3);margin-top:2px}
 .weather-updated{grid-column:1 / -1;text-align:center;font-size:.68rem;font-weight:600;color:var(--c-text3);margin-top:-2px}
-.modal-foot{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
-.modal-foot .btn-secondary,.modal-foot .btn-primary{flex:1 1 140px;width:auto}
+.modal-foot{
+  margin-top:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;align-items:stretch;
+}
+.modal-foot .btn-secondary,.modal-foot .btn-primary{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  width:100%;height:100%;min-height:48px;margin:0;padding:9px 10px;
+  box-sizing:border-box;text-align:center;
+  font-family:inherit;font-size:.8rem;font-weight:700;line-height:1.25;
+  text-decoration:none;
+}
+.modal-foot .btn-secondary .ui-ic,.modal-foot .btn-primary .ui-ic{
+  width:16px;height:16px;flex-shrink:0;
+}
 .btn-weather-full{text-decoration:none}
+@media(max-width:340px){
+  .modal-foot{grid-template-columns:1fr}
+}
 
 /* Instant Reader Modal */
 .reader-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

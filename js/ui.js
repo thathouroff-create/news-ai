@@ -35,7 +35,11 @@ function showSkeletons() {
 
 function updateCount(text) {
   var el = document.getElementById('feed-status');
-  if (el) el.textContent = text;
+  if (!el) return;
+  el.textContent = text;
+  var m = String(text || '').match(/(\d+)/);
+  if (m) el.setAttribute('data-num', m[1]);
+  else el.removeAttribute('data-num');
 }
 
 function updateReadControlsUI() {
