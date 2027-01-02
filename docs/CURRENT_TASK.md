@@ -1,40 +1,31 @@
-# 📋 Контракт текущей задачи (`CURRENT_TASK.md`): News AI v4.7.0
+# Current Task — News AI `v4.8.0` (Vector Icons & Cold Audit Fixes)
 
-- **Каталог**: `D:\Antigravity\git\news-ai`
-- **Репозиторий / Ветка**: `thathouroff-create/news-ai` @ `main`
-- **Live URL**: `https://thathouroff-create.github.io/news-ai/`
-- **Уровень (`Tier`)**: `Tier M (Feature/Bugfix)`
-- **Профиль**: `PWA`
-- **Попытка (`Attempt`)**: `2 / 2` *(при 3-м провале — СТОП и эскалация пользователю)*
+- **Tier**: `Tier M` (`web_builder` -> parallel `web_sdet_breaker` || `web_auditor` -> `deploy_github_tree.ps1`)
+- **Attempt**: `2 / 2`
+- **Status**: `PASSED`
 
-## 1. Дословная цель пользователя
-> "Давай применяй все улучшения, но так же нужно иметь возможность и удалить все статьи которые скачивали в офлайн. Используй web_teamwork"
+## 1. Scope & Exact Targets
+- **Vector SVG Icon System (`js/icons.js` + `window.NewsIcons`)**:
+  - Replace all standard emoji / Unicode UI icons in `index.html`, `js/core.js` (`weatherIcon`), `js/ui.js`, `js/app.js`, and `manifest.json` shortcut labels with unified monochrome inline SVGs (`currentColor`, `stroke-width="1.85"`, `stroke-linecap="round"`, `stroke-linejoin="round"`, `aria-hidden="true"`, class `.ui-ic`, zero inline `style=`).
+  - Export `NewsIcons.svg(name, cls)` (safe allowlisted lookup; fallback `''`) and CSS classes `.ui-ic`, `.ui-ic-sm`, `.ui-ic-lg`, `.ui-ic-fill`, `.ui-ic-spin`.
+  - Keep existing DOM `#id`s intact (`#btn-briefing`, `#btn-refresh`, `#btn-settings`, `#search-clear`, `#weather-pill`, `#seg-control`, `#tabs-grid`, `#btn-search-all`, `#btn-digest-toggle`, `#btn-offline-pack-download`, `#btn-offline-pack-clear`, `#theme-chips`, `#reader-perspectives`, `#reader-timeline`, `#btn-weather-geo`, etc.).
+- **Cold Audit Fixes (MAJOR)**:
+  1. `styles.css`: fix desktop/tablet `.seg-control` overflow (`grid-template-columns: repeat(3, minmax(0, 1fr))`, `.sort-row { flex-shrink: 0 }`, widen `.seg-control` min-width); fix `#btn-brand` tap target `>= 36x36px` at `<=380px`.
+  2. `js/app.js`: fix `#bookmarks` startup -> `Главное`/`Свежее` empty feed (`applyHashRoute` triggers `loadFeed('ALL', false)` or `setSortMode()` loads when `state.items.length === 0`); fix `searchAllCategories()` stuck spinner on tab switch / clear (`reset globalSearchLoading`, bump `state.loadSeq`); clear stale `state.items` on category switch/failure; fix `downloadOfflinePack()` cancel/restart race (`reqSeq === state.offlinePackSeq` guard in `finally`/reset).
+  3. `js/ui.js`: honest `RU Перевод` vs `EN` badge (only show `RU Перевод` when `titleRu` exists and has Cyrillic); consolidate duplicate `#reader-perspectives` / `#reader-timeline` (show perspectives grid for multi-source clusters; show timeline only when chronological distinct events differ or render compactly inside single context block).
+  4. `fetch-feeds.js`: deduplicate `prevSourceItems` by `id`/`canonicalizeUrl(link)` during RSS failure; avoid caching partial chunk `fullTextRu` when any chunk fails; read `VERSION` dynamically (major.minor `'4.8'`); decode HTML entities in `<img src>`; run `decodeEntities` cleanly without leaking double-escaped tags; reuse `m.minSize`.
+  5. `sw.js`: safe `503` `Response` fallback when offline navigation cache is empty; `CLEAR_OFFLINE_DATA` also purges cached `api.open-meteo.com` entries (privacy).
+- **Cold Audit Fixes (MINOR / Perf / Cleanup)**:
+  - Pre-compile `watchlist`/`blocklist` regexes on change (`js/ranking.js`); compute `Date.now()` once in `rankAndDiversify()`; add `AbortController` timeouts + `r.ok` guards to client `fetch()` calls (`js/app.js`); `safeStorageSet()` returns boolean so callers don't toast success on quota error; `toggleBm()` updates reader button in-place instead of full re-render; `share()` guards `'#'` & missing API with toast; `state.query.trim()` in filter; `js/shared-core.js` `\b` boundary on `nasa|наса`; `js/core.js` expand `splitSentences` abbreviations & `ё` in `buildStoryTimeline`; `js/ranking.js` fix `банк-эмитент`, `суда` boost, `mediaMul` using `descRu || desc`; remove duplicate `indigo` tone CSS rules and redundant `600px` `.tabs-grid` rule; `data/sample.json` `okSources: 36` & `version: '4.8'`; `update-feeds.yml` warn instead of abort on `<5` in one category (abort only if `<1` or missing category).
+- **Version, Docs & Card**:
+  - Bump `VERSION`, `package.json`, `package-lock.json`, `index.html`, `sw.js`, `js/storage.js`, `data/sample.json`, `update-feeds.yml` to `4.8.0` / `'4.8'`.
+  - Update `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/SPEC.md`, `docs/ADR.md`, `manifest.json` (clean shortcut names without emojis).
 
-## 2. Затрагиваемые файлы и Контракт API/DOM
-- **Файлы**: `.gitignore`, `VERSION`, `package.json`, `package-lock.json`, `index.html`, `styles.css`, `manifest.json`, `sw.js`, `js/{theme-boot,shared-core,core,storage,ranking,ui,app}.js`, `icons/*`, `data/sample.json`, `fetch-feeds.js`, `.github/workflows/update-feeds.yml`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/{SPEC,ADR}.md`, `tests/{news-core.test.html,fetch-feeds.test.js}`
-- **Публичные сигнатуры / `#id` / `localStorage`**:
-  - Offline Pack: `#btn-offline-pack-download`, `#btn-offline-pack-clear`, `#offline-pack-status` (`downloadOfflinePack()`, `clearOfflinePack()`, `getOfflinePackStats()`; `news_offline_pack_meta` + `fc_<CAT>`, `sw.js` `CLEAR_OFFLINE_DATA`)
-  - Briefing & Perspectives: `#btn-briefing`, `#briefing-modal`, `#briefing-body`, `#briefing-prev`, `#briefing-next`, `#briefing-progress`, `#briefing-counter` (`openBriefingModal()`, `navigateBriefing(delta)`), `#reader-perspectives`
-  - Anti-Watchlist & Tab Order: `#blocklist-input`, `#btn-blocklist-add`, `#blocklist-chips` (`news_blocklist` <=15x40, `addBlocklistTerm()`, `removeBlocklistTerm()`, `matchesBlocklist()`); `#tab-order-list`, `#btn-reset-tab-order` (`news_tab_order`, `applyTabOrder()`, `moveTabOrder()`, `resetTabOrder()`)
-  - Shared Core & Boot: `js/shared-core.js` (`window.NewsShared` / `module.exports`), `js/theme-boot.js`, `safeImgUrl()`, `FEED_CACHE_SCHEMA === '4.7.0'`
+## 2. Hard Invariants
+- Zero inline `style=` or `on*=`, strict CSP (`script-src 'self'; style-src 'self'; img-src 'self' https: data:`), zero RegExp lookbehind in `js/*.js`, zero external CDNs, zero `speechSynthesis`.
+- All assets versioned `?v=4.8.0` and mirrored in `sw.js` `STATIC_ASSETS` (including `js/icons.js`).
 
-## 3. Критерии приёмки (`Delta-AC`) и Non-Goals
-| ID | Сценарий (Given / When / Then) | Краевой / Офлайн / Ошибка | Проверка |
-| :--- | :--- | :--- | :--- |
-| **AC-1** | `downloadOfflinePack()` качает 8 рубрик; `clearOfflinePack()` удаляет все `fc_*`, `news_offline_pack_meta` и `/data/*.json` в `CacheStorage` | Сохраняет закладки `news_bm`, настройки и статику; работает при офлайне | `tests/` + CDP |
-| **AC-2** | `fetch-feeds.js` v4.7 (`shared-core.js`): квота >=4/ист., живые URL Коммерсантъ/Ведомости, кэш `fullTextRu` по `id`/`link`, анти-магнит кластеров | `node --test tests/fetch-feeds.test.js`; `matched.date = max(date)` | `fetch-feeds.test.js` |
-| **AC-3** | Безопасность/приватность: 0 `preconnect`, `geo` округлён до 2 знаков, `safeImgUrl()` (только `https:` кроме localhost), `history7d` валидация | Битый кэш `fc_*` и `rates` не ломают рендер; CI проверяет 8 рубрик | `tests/` + `update-feeds.yml` |
-| **AC-4** | Архитектура/состояние: `tabScrolls` `${cat}:${sort}`, `#all`/`#bookmarks` роутинг, PTR игнорит модалки, закладки хранят `clusterItems`/`vpnHint` | Свайп ридера игнорит мультитач/выделение; кликбейт после доперевода | `tests/` |
-| **AC-5** | Алгоритмы: `extractThreeFacts` без дубля заголовка + кирилличные цифры + сокращения; `matchesWatchlist`/`Blocklist` по началу слова | `rankAndDiversify` предрасчёт score; инкрементальный «Показать ещё» | `tests/` |
-| **AC-6** | PWA/скорость: `sw.js` `v4.7.0` Cache-First для версионированной статики, `js/theme-boot.js` в `<head>`, сжатые maskable PNG, фикс `icon.svg` | `manifest.json` `start_url: "./"`, `types` в ярлыках; 0 FOUC | `verify_web.ps1` |
-| **AC-7** | Фичи: `#briefing-modal` (8 рубрик), `#reader-perspectives`, минус-слова `news_blocklist`, порядок рубрик `news_tab_order` | `dedupDigest=true` по умолч.; отложенный `#pwa-install-banner` | `tests/` + CDP |
-| **AC-8** | UX/A11y/Гигиена: тач-зоны >=36px, фокус без обрезки, `.src-tone-*` без `Интерфакс`, `data/sample.json`, актуальные `README`/`ROADMAP`/`ADR` | 0 inline `style=`/`on*=`, 0 lookbehind, 0 overflow `320px @ 135%` | `verify_web.ps1` |
-- **Non-Goals**: НЕ добавлять Web Speech API / TTS или внешние CDN.
-
-## 4. Статусы шлюзов (заполняется оркестратором)
-| Шлюз | Вердикт | Заметки / Блокеры |
-| :--- | :--- | :--- |
-| `verify_web.ps1` (`.qa_artifacts/verify_report.json`) | `PASSED` | `233/233` тестов, `0` блокеров, 135% + 3 темы OK |
-| `web_sdet_breaker` (`tests/` + PNG осмотр) | `PASSED` | `SDET_GATE: PASSED` (7/7 PNG + `fetch-feeds.test.js`) |
-| `web_auditor` (Read-Only Код + AppSec + UX) | `LGTM` | `AUDIT: LGTM` (`AUD-01..04` и `DEF-01..03` закрыты) |
-| `deploy_github_tree.ps1` (Live SHA-256) | `PASSED` | `main` (`-PruneRemoteFiles`) + Live Pages SHA-256 |
+## 3. Gates & Verification
+- `web_builder`: DONE (Attempt 2 / 2, `AUD-1..5` + `DEF-01` fixed)
+- `web_sdet_breaker`: `SDET_GATE: PASSED` (`verify_web.ps1 -Mode Full`, `259/259`, `0` blockers, `0` warnings, `scale135Verified: true`, all 7 PNGs verified)
+- `web_auditor`: `AUDIT: LGTM` (0 BLOCKER / 0 MAJOR / 0 MINOR)

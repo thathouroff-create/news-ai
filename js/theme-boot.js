@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.7.0 — Zero-FOUC Theme & Font-Scale Head Bootstrap
+ * NEWS AI v4.8.0 — Zero-FOUC Theme & Font-Scale Head Bootstrap
  */
 (function () {
   'use strict';

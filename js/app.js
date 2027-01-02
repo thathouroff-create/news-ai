@@ -1,8 +1,26 @@
 /**
- * NEWS AI v4.7.0 — Application State, Split JSON Loader, Offline Pack, Briefing & Event Wiring
- * Modules: js/shared-core.js -> js/core.js -> js/storage.js -> js/ranking.js -> js/ui.js -> js/app.js
+ * NEWS AI v4.8.0 — Application State, Split JSON Loader, Offline Pack, Briefing & Event Wiring
+ * Modules: js/icons.js -> js/shared-core.js -> js/core.js -> js/storage.js -> js/ranking.js -> js/ui.js -> js/app.js
  */
 'use strict';
+
+function fetchWithTimeout(url, ms) {
+  var timeoutMs = ms || 6000;
+  if (typeof AbortController === 'undefined') {
+    return fetch(url);
+  }
+  var ctrl = new AbortController();
+  var timer = setTimeout(function() {
+    try { ctrl.abort(); } catch (e) {}
+  }, timeoutMs);
+  return fetch(url, { signal: ctrl.signal }).then(function(r) {
+    clearTimeout(timer);
+    return r;
+  }, function(err) {
+    clearTimeout(timer);
+    throw err;
+  });
+}
 
 var parsedFs = parseFloat(safeStorageGet('news_fs') || '1');
 var savedThemeInit = safeStorageGet('news_theme') || 'dark';
@@ -112,8 +130,11 @@ function translateChunk(text) {
     return Promise.resolve(state.transCache[text]);
   }
   var gtxUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=' + encodeURIComponent(text);
-  return fetch(gtxUrl)
-    .then(function(r) { return r.json(); })
+  return fetchWithTimeout(gtxUrl, 6000)
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
     .then(function(d) {
       if (d && d[0]) {
         var tr = d[0].map(function(x) { return x[0]; }).join('');
@@ -123,8 +144,11 @@ function translateChunk(text) {
     })
     .catch(function() {
       var mmUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text.slice(0, 450)) + '&langpair=en|ru';
-      return fetch(mmUrl)
-        .then(function(r) { return r.json(); })
+      return fetchWithTimeout(mmUrl, 6000)
+        .then(function(r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
         .then(function(d) {
           if (d && d.responseData && d.responseData.translatedText) {
             var tr = d.responseData.translatedText;
@@ -338,10 +362,10 @@ function addWatchlistTerm(term) {
   }
   vibe(10);
   state.watchlist.push(cleaned);
-  safeStorageSet('news_watchlist', JSON.stringify(state.watchlist));
+  var saved = safeStorageSet('news_watchlist', JSON.stringify(state.watchlist));
   renderWatchlistChips();
   renderFeed();
-  showToast('Тема добавлена: ★ ' + cleaned);
+  showToast(saved ? ('Тема добавлена: ' + cleaned) : 'Недостаточно памяти для сохранения');
   return true;
 }
 
@@ -371,10 +395,10 @@ function addBlocklistTerm(term) {
   }
   vibe(10);
   state.blocklist.push(cleaned);
-  safeStorageSet('news_blocklist', JSON.stringify(state.blocklist));
+  var saved = safeStorageSet('news_blocklist', JSON.stringify(state.blocklist));
   renderBlocklistChips();
   renderFeed();
-  showToast('Скрыта тема: ' + cleaned);
+  showToast(saved ? ('Скрыта тема: ' + cleaned) : 'Недостаточно памяти для сохранения');
   return true;
 }
 
@@ -458,26 +482,27 @@ function downloadOfflinePack() {
   var reqSeq = ++state.offlinePackSeq;
   var btnDl = document.getElementById('btn-offline-pack-download');
   function resetOfflineBtn() {
+    if (reqSeq !== state.offlinePackSeq) return;
     state.offlinePackBusy = false;
     if (btnDl) {
       btnDl.disabled = false;
-      btnDl.textContent = '📥 Скачать все рубрики';
+      btnDl.innerHTML = uiIcon('download') + ' Скачать все рубрики';
     }
     updateOfflinePackUI();
   }
   if (btnDl) {
     btnDl.disabled = true;
-    btnDl.textContent = '⏳ Загрузка…';
+    btnDl.innerHTML = uiIcon('loader', 'ui-ic-spin') + ' Загрузка…';
   }
   var cats = Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
   var qSuffix = '?t=' + Date.now();
 
-  var metaReq = fetch('./data/meta.json' + qSuffix)
+  var metaReq = fetchWithTimeout('./data/meta.json' + qSuffix, 7000)
     .then(function(r) { return r.ok ? r.json() : null; })
     .catch(function() { return null; });
 
   var catReqs = cats.map(function(cat) {
-    return fetch('./data/' + cat + '.json' + qSuffix)
+    return fetchWithTimeout('./data/' + cat + '.json' + qSuffix, 7000)
       .then(function(r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -518,7 +543,7 @@ function downloadOfflinePack() {
     }
 
     if (okCats === 0 && isLocalhostHost()) {
-      return fetch('./data/sample.json' + qSuffix)
+      return fetchWithTimeout('./data/sample.json' + qSuffix, 5000)
         .then(function(r) { return r.ok ? r.json() : null; })
         .then(function(sample) {
           if (reqSeq !== state.offlinePackSeq) return { cancelled: true, okCats: 0, totalItems: 0, cacheWrites: [] };
@@ -572,6 +597,12 @@ function downloadOfflinePack() {
 
 function clearOfflinePack() {
   ++state.offlinePackSeq;
+  state.offlinePackBusy = false;
+  var btnDl = document.getElementById('btn-offline-pack-download');
+  if (btnDl) {
+    btnDl.disabled = false;
+    btnDl.innerHTML = uiIcon('download') + ' Скачать все рубрики';
+  }
   vibe(14);
   var cats = Array.isArray(CATEGORIES) ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
   for (var i = 0; i < cats.length; i++) {
@@ -589,8 +620,10 @@ function clearOfflinePack() {
               return cache.keys().then(function(reqs) {
                 return Promise.all(
                   reqs.filter(function(req) {
-                    try { return /\/data\/[^/]+\.json$/i.test(new URL(req.url).pathname); }
-                    catch (e) { return false; }
+                    try {
+                      var u = new URL(req.url);
+                      return /\/data\/[^/]+\.json$/i.test(u.pathname) || u.hostname === 'api.open-meteo.com';
+                    } catch (e) { return false; }
                   }).map(function(req) { return cache.delete(req); })
                 );
               });
@@ -664,7 +697,7 @@ function openBriefingModal() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return Promise.resolve({ cat: cat, items: [] });
     }
-    return fetch('./data/' + cat + '.json' + qSuffix)
+    return fetchWithTimeout('./data/' + cat + '.json' + qSuffix, 6000)
       .then(function(r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -723,7 +756,7 @@ function syncWidgetsFallback() {
 }
 
 function fetchSnapshotMeta(qSuffix) {
-  return fetch('./data/meta.json' + qSuffix)
+  return fetchWithTimeout('./data/meta.json' + qSuffix, 6000)
     .then(function(r) {
       if (!r.ok) throw new Error('meta HTTP ' + r.status);
       return r.json();
@@ -763,11 +796,12 @@ function handleFeedFailure(cat, key, reqSeq, rb, needMeta) {
     renderFeed();
     showToast('Офлайн-режим: показан сохранённый кэш');
   } else {
+    state.items = [];
     state.isOffline = true;
     updateNetStatusBanner();
     var feed = document.getElementById('news-feed');
     if (feed) {
-      feed.innerHTML = '<div class="empty"><div class="empty-icon">📡</div><div class="empty-title">Не удалось загрузить ленту</div><p class="empty-sub">Проверьте подключение к сети</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">' + uiIcon('wifi-off', 'ui-ic-lg') + '</div><div class="empty-title">Не удалось загрузить ленту</div><p class="empty-sub">Проверьте подключение к сети</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
     }
     updateCount('Офлайн');
   }
@@ -778,6 +812,7 @@ function handleFeedFailure(cat, key, reqSeq, rb, needMeta) {
 
 function loadFeed(cat, force, skipSaveScroll) {
   var prevScrollKey = getCurrentScrollKey();
+  var prevCat = state.cat;
   cat = (cat && Object.prototype.hasOwnProperty.call(FEEDS, cat)) ? cat : (state.cat || 'ALL');
   vibe(10);
 
@@ -787,6 +822,9 @@ function loadFeed(cat, force, skipSaveScroll) {
   if (force) {
     delete state.tabScrolls[cat + ':hot'];
     delete state.tabScrolls[cat + ':latest'];
+  }
+  if (cat !== prevCat) {
+    state.items = [];
   }
 
   state.cat = cat;
@@ -823,10 +861,11 @@ function loadFeed(cat, force, skipSaveScroll) {
       restoreTabScroll(cat + ':' + state.sort);
       showToast('Офлайн-режим: показан сохранённый кэш');
     } else {
+      state.items = [];
       updateNetStatusBanner();
       var feedEl = document.getElementById('news-feed');
       if (feedEl) {
-        feedEl.innerHTML = '<div class="empty"><div class="empty-icon">📡</div><div class="empty-title">Нет подключения к сети</div><p class="empty-sub">Сохранённый кэш для этой рубрики отсутствует</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
+        feedEl.innerHTML = '<div class="empty"><div class="empty-icon">' + uiIcon('wifi-off', 'ui-ic-lg') + '</div><div class="empty-title">Нет подключения к сети</div><p class="empty-sub">Сохранённый кэш для этой рубрики отсутствует</p><button type="button" class="btn-primary" data-action="retry">Повторить</button></div>';
       }
       updateCount('Офлайн');
     }
@@ -849,7 +888,7 @@ function loadFeed(cat, force, skipSaveScroll) {
 
   var needMeta = (!state.currency || !state.weather || force);
   var metaPromise = needMeta ? fetchSnapshotMeta(qSuffix) : Promise.resolve(null);
-  var catPromise = fetch('./data/' + cat + '.json' + qSuffix)
+  var catPromise = fetchWithTimeout('./data/' + cat + '.json' + qSuffix, 7000)
     .then(function(r) {
       if (!r.ok) throw new Error('cat HTTP ' + r.status);
       return r.json();
@@ -866,7 +905,7 @@ function loadFeed(cat, force, skipSaveScroll) {
     })
     .catch(function() {
       // Seamless fallback to combined data/latest.json
-      fetch('./data/latest.json' + qSuffix)
+      fetchWithTimeout('./data/latest.json' + qSuffix, 7000)
         .then(function(r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.json();
@@ -893,7 +932,7 @@ function loadFeed(cat, force, skipSaveScroll) {
         })
         .catch(function() {
           if (isLocalhostHost()) {
-            fetch('./data/sample.json' + qSuffix)
+            fetchWithTimeout('./data/sample.json' + qSuffix, 5000)
               .then(function(r) {
                 if (!r.ok) throw new Error('sample HTTP ' + r.status);
                 return r.json();
@@ -949,7 +988,7 @@ function searchAllCategories() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return Promise.resolve({ cat: cat, items: cached ? cached.items : [] });
     }
-    return fetch('./data/' + cat + '.json' + qSuffix)
+    return fetchWithTimeout('./data/' + cat + '.json' + qSuffix, 6000)
       .then(function(r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -967,7 +1006,11 @@ function searchAllCategories() {
         return { cat: cat, items: stale ? stale.items : [] };
       });
   })).then(function(results) {
-    if (reqSeq !== state.loadSeq || !state.query.trim() || state.sort === 'bookmarks') return;
+    if (reqSeq !== state.loadSeq || !state.query.trim() || state.sort === 'bookmarks') {
+      state.globalSearchLoading = false;
+      updateSearchAllButton();
+      return;
+    }
     var merged = [];
     var seenIds = Object.create(null);
     var seenLinks = Object.create(null);
@@ -993,9 +1036,9 @@ function searchAllCategories() {
     renderFeed();
     restoreTabScroll('global');
   }).catch(function() {
-    if (reqSeq !== state.loadSeq || !state.query.trim() || state.sort === 'bookmarks') return;
     state.globalSearchLoading = false;
     updateSearchAllButton();
+    if (reqSeq !== state.loadSeq || !state.query.trim() || state.sort === 'bookmarks') return;
     showToast('Не удалось выполнить поиск по рубрикам');
   });
 }
@@ -1039,14 +1082,18 @@ function toggleBm(id) {
   var nowBm = false;
   if (idx >= 0) {
     state.bookmarks.splice(idx, 1);
-    showToast('Удалено из закладок');
   } else {
-    state.bookmarks.unshift(it);
+    var cleanBm = (typeof sanitizeBookmarkEntry === 'function' ? sanitizeBookmarkEntry(it) : null) || it;
+    state.bookmarks.unshift(cleanBm);
     if (state.bookmarks.length > 200) state.bookmarks.length = 200;
     nowBm = true;
-    showToast('Сохранено в закладки ⭐');
   }
-  safeStorageSet('news_bm', JSON.stringify(state.bookmarks));
+  var saved = safeStorageSet('news_bm', JSON.stringify(state.bookmarks));
+  if (!saved && nowBm) {
+    showToast('Недостаточно памяти для сохранения закладки');
+  } else {
+    showToast(nowBm ? 'Сохранено в закладки' : 'Удалено из закладок');
+  }
   if (state.sort === 'bookmarks') {
     renderFeed();
   } else {
@@ -1054,10 +1101,17 @@ function toggleBm(id) {
     if (bmBtn) {
       bmBtn.classList.toggle('active', nowBm);
       bmBtn.setAttribute('aria-pressed', nowBm ? 'true' : 'false');
-      bmBtn.textContent = nowBm ? '⭐ Сохранено' : '☆ В закладки';
+      bmBtn.innerHTML = uiIcon('bookmark', nowBm ? 'ui-ic-fill' : '') + (nowBm ? ' Сохранено' : ' В закладки');
     }
   }
-  if (state.readerItemId === id) renderReaderModal(it);
+  if (state.readerItemId === id) {
+    var rBmBtn = document.querySelector('#reader-actions [data-reader-action="bookmark"]');
+    if (rBmBtn) {
+      rBmBtn.classList.toggle('active', nowBm);
+      rBmBtn.setAttribute('aria-pressed', nowBm ? 'true' : 'false');
+      rBmBtn.innerHTML = uiIcon('bookmark', nowBm ? 'ui-ic-fill' : '') + (nowBm ? ' Сохранено' : ' В закладки');
+    }
+  }
   var bmModal = document.getElementById('briefing-modal');
   if (bmModal && bmModal.classList.contains('open')) renderBriefingModal();
 }
@@ -1101,21 +1155,28 @@ function importBookmarksFromText(jsonText) {
       added++;
     }
   }
-  safeStorageSet('news_bm', JSON.stringify(state.bookmarks));
+  var saved = safeStorageSet('news_bm', JSON.stringify(state.bookmarks));
   renderFeed();
-  showToast(added > 0 ? ('Импортировано: ' + added) : 'Новых закладок не найдено');
+  if (!saved) showToast('Недостаточно памяти для импорта закладок');
+  else showToast(added > 0 ? ('Импортировано: ' + added) : 'Новых закладок не найдено');
   return added;
 }
 
 function share(title, url) {
   vibe(12);
   var cleanUrl = safeUrl(url);
+  if (cleanUrl === '#') {
+    showToast('Ссылка недоступна');
+    return;
+  }
   if (navigator.share) {
     navigator.share({ title: title, url: cleanUrl }).catch(function() {});
-  } else if (navigator.clipboard) {
+  } else if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(title + ' — ' + cleanUrl)
-      .then(function() { showToast('Ссылка скопирована 📋'); })
+      .then(function() { showToast('Ссылка скопирована'); })
       .catch(function() { showToast('Не удалось скопировать'); });
+  } else {
+    showToast('Копирование недоступно');
   }
 }
 
@@ -1172,8 +1233,11 @@ function updateCurrencyPill(usdVal, eurVal) {
 }
 
 function loadCurrency() {
-  fetch('https://www.cbr-xml-daily.ru/daily_json.js')
-    .then(function(r) { return r.json(); })
+  fetchWithTimeout('https://www.cbr-xml-daily.ru/daily_json.js', 6000)
+    .then(function(r) {
+      if (!r.ok) throw new Error('CBR HTTP ' + r.status);
+      return r.json();
+    })
     .then(function(d) {
       if (d && d.Valute && d.Valute.USD && d.Valute.EUR) {
         state.currency = {
@@ -1210,32 +1274,38 @@ function openRatesModal() {
         renderRatesModal();
         return;
       }
-      fetch(u).then(function(r) { return r.json(); }).then(function(d) {
-        if (i === 0 && !state.currency && d.Valute) {
-          state.currency = {
-            USD: { value: +(d.Valute.USD.Value / (d.Valute.USD.Nominal || 1)).toFixed(2), prev: +(d.Valute.USD.Previous / (d.Valute.USD.Nominal || 1)).toFixed(2) },
-            EUR: { value: +(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2), prev: +(d.Valute.EUR.Previous / (d.Valute.EUR.Nominal || 1)).toFixed(2) },
-            CNY: d.Valute.CNY ? { value: +(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2), prev: +(d.Valute.CNY.Previous / (d.Valute.CNY.Nominal || 1)).toFixed(2) } : null
-          };
-        }
-        dates.unshift(formatCbrDateLabel(d.Date));
-        usd.unshift(+(d.Valute.USD.Value / (d.Valute.USD.Nominal || 1)).toFixed(2));
-        if (d.Valute.EUR) eur.unshift(+(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2));
-        if (d.Valute.CNY) cny.unshift(+(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2));
-        if (!d.PreviousURL) { fetchNext(7); return; }
-        var prevCandidate = String(d.PreviousURL);
-        if (prevCandidate.indexOf('//') === 0) prevCandidate = 'https:' + prevCandidate;
-        try {
-          var parsedPrev = new URL(prevCandidate);
-          if (parsedPrev.protocol !== 'https:' || parsedPrev.hostname !== 'www.cbr-xml-daily.ru') { fetchNext(7); return; }
-          u = parsedPrev.href;
-        } catch (errUrl) { fetchNext(7); return; }
-        fetchNext(i + 1);
-      }).catch(function() {
-        state.ratesLoading = false;
-        if (dates.length >= 2) state.ratesHistory = { dates: dates, usd: usd, eur: eur, cny: cny };
-        renderRatesModal();
-      });
+      fetchWithTimeout(u, 6000)
+        .then(function(r) {
+          if (!r.ok) throw new Error('CBR HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function(d) {
+          if (!d || !d.Valute || !d.Valute.USD) { fetchNext(7); return; }
+          if (i === 0 && !state.currency && d.Valute.EUR) {
+            state.currency = {
+              USD: { value: +(d.Valute.USD.Value / (d.Valute.USD.Nominal || 1)).toFixed(2), prev: +(d.Valute.USD.Previous / (d.Valute.USD.Nominal || 1)).toFixed(2) },
+              EUR: { value: +(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2), prev: +(d.Valute.EUR.Previous / (d.Valute.EUR.Nominal || 1)).toFixed(2) },
+              CNY: d.Valute.CNY ? { value: +(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2), prev: +(d.Valute.CNY.Previous / (d.Valute.CNY.Nominal || 1)).toFixed(2) } : null
+            };
+          }
+          dates.unshift(formatCbrDateLabel(d.Date));
+          usd.unshift(+(d.Valute.USD.Value / (d.Valute.USD.Nominal || 1)).toFixed(2));
+          if (d.Valute.EUR) eur.unshift(+(d.Valute.EUR.Value / (d.Valute.EUR.Nominal || 1)).toFixed(2));
+          if (d.Valute.CNY) cny.unshift(+(d.Valute.CNY.Value / (d.Valute.CNY.Nominal || 1)).toFixed(2));
+          if (!d.PreviousURL) { fetchNext(7); return; }
+          var prevCandidate = String(d.PreviousURL);
+          if (prevCandidate.indexOf('//') === 0) prevCandidate = 'https:' + prevCandidate;
+          try {
+            var parsedPrev = new URL(prevCandidate);
+            if (parsedPrev.protocol !== 'https:' || parsedPrev.hostname !== 'www.cbr-xml-daily.ru') { fetchNext(7); return; }
+            u = parsedPrev.href;
+          } catch (errUrl) { fetchNext(7); return; }
+          fetchNext(i + 1);
+        }).catch(function() {
+          state.ratesLoading = false;
+          if (dates.length >= 2) state.ratesHistory = { dates: dates, usd: usd, eur: eur, cny: cny };
+          renderRatesModal();
+        });
     }
     fetchNext(0);
   }
@@ -1260,24 +1330,29 @@ function applyWeatherObject(wObj) {
   state.weather = clean;
   var info = weatherIconAndDesc(clean.code);
   var pill = document.getElementById('weather-pill');
-  if (pill) pill.textContent = info.ic + ' ' + (clean.temp > 0 ? '+' : '') + clean.temp + '°';
+  if (pill) pill.innerHTML = uiIcon(info.name) + ' ' + escHtml((clean.temp > 0 ? '+' : '') + clean.temp + '°');
 }
 
 function loadWeather(useGeo) {
   function fetchByCoords(lat, lon, cityLabel) {
     var u = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m';
-    fetch(u).then(function(r) { return r.json(); }).then(function(d) {
-      if (d && d.current) {
-        applyWeatherObject({
-          city: cityLabel || 'Ваша локация',
-          temp: Math.round(d.current.temperature_2m),
-          feelsLike: Math.round(d.current.apparent_temperature),
-          wind: Math.round(d.current.wind_speed_10m),
-          code: d.current.weather_code
-        });
-        renderWeatherModal();
-      }
-    }).catch(function() {});
+    fetchWithTimeout(u, 6000)
+      .then(function(r) {
+        if (!r.ok) throw new Error('Weather HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function(d) {
+        if (d && d.current) {
+          applyWeatherObject({
+            city: cityLabel || 'Ваша локация',
+            temp: Math.round(d.current.temperature_2m),
+            feelsLike: Math.round(d.current.apparent_temperature),
+            wind: Math.round(d.current.wind_speed_10m),
+            code: d.current.weather_code
+          });
+          renderWeatherModal();
+        }
+      }).catch(function() {});
   }
   if (useGeo && navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
@@ -1285,7 +1360,7 @@ function loadWeather(useGeo) {
         var lat = Math.round(p.coords.latitude * 100) / 100;
         var lon = Math.round(p.coords.longitude * 100) / 100;
         fetchByCoords(lat, lon, 'По геопозиции');
-        showToast('Погода обновлена по геопозиции 📍');
+        showToast('Погода обновлена по геопозиции');
       },
       function() { fetchByCoords(55.76, 37.62, 'Москва'); showToast('Показана погода в Москве'); },
       { timeout: 3500 }
@@ -1347,6 +1422,10 @@ function setSortMode(sortKey, skipSaveAndRestore) {
     ctrl.setAttribute('data-active-idx', String(idx));
   }
   if (!skipSaveAndRestore) {
+    if (sortKey !== 'bookmarks' && state.items.length === 0 && !state.loading) {
+      loadFeed(state.cat, false, true);
+      return;
+    }
     renderFeed();
     restoreTabScroll(getCurrentScrollKey());
   }
@@ -1433,7 +1512,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 
 function triggerPwaInstall() {
   vibe(20);
-  if (isStandaloneMode()) { showToast('Приложение News AI уже установлено ✓'); return; }
+  if (isStandaloneMode()) { showToast('Приложение News AI уже установлено'); return; }
   if (state.deferredPrompt) {
     state.deferredPrompt.prompt();
     state.deferredPrompt.userChoice.then(function() {
@@ -1522,7 +1601,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   if (isStandaloneMode()) {
     var btnSetInst = document.getElementById('btn-settings-install');
-    if (btnSetInst) btnSetInst.textContent = '✓ Установлено';
+    if (btnSetInst) btnSetInst.innerHTML = uiIcon('check') + ' Установлено';
   }
 
   document.addEventListener('error', function(e) {
@@ -1576,7 +1655,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (wrap) wrap.classList.toggle('is-collapsed', !state.digestOpen);
     btnDigest.setAttribute('aria-expanded', state.digestOpen ? 'true' : 'false');
     var arrow = btnDigest.querySelector('.digest-chevron');
-    if (arrow) arrow.textContent = state.digestOpen ? 'Скрыть ▲' : 'Показать ▼';
+    if (arrow) arrow.innerHTML = state.digestOpen ? ('Скрыть ' + uiIcon('chevron-up', 'ui-ic-sm')) : ('Показать ' + uiIcon('chevron-down', 'ui-ic-sm'));
   });
   var digestList = document.getElementById('digest-list');
   if (digestList) digestList.addEventListener('click', function(e) {
@@ -1639,6 +1718,7 @@ document.addEventListener('DOMContentLoaded', function() {
     si.addEventListener('input', function() {
       state.query = si.value;
       if (!state.query.trim()) {
+        ++state.loadSeq;
         state.globalSearchActive = false;
         state.globalSearchItems = [];
         state.globalSearchLoading = false;
@@ -1653,6 +1733,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   if (sc) sc.addEventListener('click', function() {
     if (si) si.value = '';
+    ++state.loadSeq;
     state.query = '';
     state.globalSearchActive = false;
     state.globalSearchItems = [];

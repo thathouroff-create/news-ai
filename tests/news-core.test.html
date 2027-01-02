@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>News AI v4.7.0 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
+  <title>News AI v4.8.0 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
 </head>
 <body>
   <iframe id="appFrame" src="../index.html" style="width:375px;height:812px;border:none;"></iframe>
@@ -460,8 +460,10 @@
           win.state.items = digestItems.slice();
           win.renderFeed();
 
-          var digestTitleText = doc.querySelector('#top-digest .digest-title').textContent;
-          assertEq('AC-5 renderTopDigest sets contextual category heading for SPACE', digestTitleText, '🏆 Топ-5: Космос');
+          var digestTitleEl = doc.querySelector('#top-digest .digest-title');
+          var digestTitleText = digestTitleEl.textContent.trim();
+          assertEq('AC-5 renderTopDigest sets contextual category heading for SPACE', digestTitleText, 'Топ-5: Космос');
+          assert('AC-5 renderTopDigest heading uses vector SVG icon', Boolean(digestTitleEl.querySelector('svg.ui-ic')));
           assertEq('AC-5 renderTopDigest picks 5 items', win.state.lastDigestIds.length, 5);
           assert('AC-5 renderTopDigest prioritizes <=24h over 40h old higher-weight item', win.state.lastDigestIds.indexOf('d_old') === -1);
           assertEq('AC-5 without dedupDigest all 7 cards render in feed', doc.querySelectorAll('.news-card').length, 7);
@@ -474,7 +476,7 @@
 
           win.state.cat = 'ALL';
           win.renderFeed();
-          assertEq('AC-5 ALL category digest heading is 🏆 Топ-5 за день', doc.querySelector('#top-digest .digest-title').textContent, '🏆 Топ-5 за день');
+          assertEq('AC-5 ALL category digest heading is Топ-5 за день', doc.querySelector('#top-digest .digest-title').textContent.trim(), 'Топ-5 за день');
 
           // --- AC-6 (sync Watchlist part): cap 10, XSS sanitization, corrupted JSON, hotScore boost, .badge-watch ---
           win.localStorage.setItem('news_watchlist', '{corrupted-json');
@@ -518,12 +520,12 @@
           win.state.query = '';
           win.renderFeed();
           var watchBadgeEl = doc.querySelector('#card-wy1 .badge-watch');
-          assert('AC-6 renders .badge-watch (★ Ваша тема) on matching card', Boolean(watchBadgeEl && watchBadgeEl.textContent.indexOf('★ Ваша тема') >= 0));
+          assert('AC-6 renders .badge-watch (Ваша тема) on matching card', Boolean(watchBadgeEl && watchBadgeEl.textContent.indexOf('Ваша тема') >= 0));
           assert('AC-6 non-matching card has no .badge-watch', !doc.querySelector('#card-nw1 .badge-watch'));
           win.removeWatchlistTerm('SpaceX');
 
           // --- AC-7 (sync part): schema, in-place toggleBm, deferred pendingReadRerender, NaN rates ---
-          assertEq('v4.7 AC-6 FEED_CACHE_SCHEMA === 4.7.0', win.FEED_CACHE_SCHEMA, '4.7.0');
+          assertEq('v4.8 AC-6 FEED_CACHE_SCHEMA === 4.8.0', win.FEED_CACHE_SCHEMA, '4.8.0');
 
           win.state.items = fixtureItems.slice();
           win.state.bookmarks = [];
@@ -576,7 +578,7 @@
           var origFetch = win.fetch.bind(win);
 
           function testJsLookbehindAndNoTts() {
-            var jsUrls = ['../js/theme-boot.js', '../js/shared-core.js', '../js/core.js', '../js/storage.js', '../js/ranking.js', '../js/ui.js', '../js/app.js'];
+            var jsUrls = ['../js/theme-boot.js', '../js/icons.js', '../js/shared-core.js', '../js/core.js', '../js/storage.js', '../js/ranking.js', '../js/ui.js', '../js/app.js'];
             return Promise.all(jsUrls.map(function (u) {
               return origFetch(u).then(function (r) { return r.text(); }).then(function (txt) { return { url: u, txt: txt }; });
             })).then(function (files) {
@@ -762,10 +764,10 @@
               var cspMatch = htmlTxt.match(/img-src\s+([^;]+)/i);
               assert('AC-7 index.html CSP img-src omits bare http:', Boolean(cspMatch) && !/\bhttp:/i.test(cspMatch[1]));
               assert('AC-7 index.html includes meta referrer no-referrer', /<meta\s+name="referrer"\s+content="no-referrer"/i.test(htmlTxt));
-              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.7\.0"[^>]*defer/i.test(htmlTxt));
+              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.8\.0"[^>]*defer/i.test(htmlTxt));
               assert('AC-7 index.html links apple-touch-icon.png', /apple-touch-icon\.png/.test(htmlTxt));
               assertEq('AC-7 zero speechSynthesis in index.html & sw.js', /speechSynthesis/i.test(htmlTxt) || /speechSynthesis/i.test(swTxt), false);
-              assert('AC-7 sw.js APP_VERSION is 4.7.0', /APP_VERSION\s*=\s*['"]4\.7\.0['"]/.test(swTxt));
+              assert('AC-7 sw.js APP_VERSION is 4.8.0', /APP_VERSION\s*=\s*['"]4\.8\.0['"]/.test(swTxt));
 
               // v4.7.0 AC-6 PWA & Zero-FOUC & SVG filter
               assertEq('v4.7 AC-6 manifest.json start_url === ./', manifest.start_url, './');
@@ -1193,7 +1195,103 @@
             });
           }
 
+          function testV48Regressions() {
+            // 1. window.NewsIcons allowlist safety & SVG contract
+            assert('v4.8 NewsIcons exists with svg/has', Boolean(win.NewsIcons && typeof win.NewsIcons.svg === 'function' && typeof win.NewsIcons.has === 'function'));
+            assertEq('v4.8 NewsIcons.svg rejects __proto__', win.NewsIcons.svg('__proto__'), '');
+            assertEq('v4.8 NewsIcons.svg rejects constructor', win.NewsIcons.svg('constructor'), '');
+            assertEq('v4.8 NewsIcons.svg rejects toString', win.NewsIcons.svg('toString'), '');
+            assertEq('v4.8 NewsIcons.svg rejects unknown icon', win.NewsIcons.svg('nope-icon-xyz'), '');
+            var flameSvg = win.NewsIcons.svg('flame', 'ui-ic-sm');
+            assert('v4.8 NewsIcons.svg outputs valid monochrome SVG with currentColor & no inline style=',
+              flameSvg.indexOf('<svg ') === 0 &&
+              flameSvg.indexOf('currentColor') >= 0 &&
+              flameSvg.indexOf('aria-hidden="true"') >= 0 &&
+              flameSvg.indexOf('class="ui-ic ui-ic-sm"') >= 0 &&
+              !/\bstyle=/i.test(flameSvg),
+              flameSvg);
+            var safeClsSvg = win.NewsIcons.svg('clock', 'bad" onclick="alert(1)');
+            assert('v4.8 NewsIcons.svg sanitizes class argument',
+              safeClsSvg.indexOf('onclick=') === -1 && safeClsSvg.indexOf('" onclick') === -1,
+              safeClsSvg);
+
+            // 2. Honest RU Перевод / EN badge logic
+            var enNoTrans = { id: 'en_no', title: 'New AI chip launched', desc: 'Details inside.', link: 'https://example.com/en1', src: 'The Verge', lang: 'en', w: 1.2, date: now };
+            var enAsciiTitleRu = { id: 'en_asc', title: 'Second chip launched', titleRu: 'Second chip launched', desc: 'Details inside.', link: 'https://example.com/en2', src: 'The Verge', lang: 'en', w: 1.2, date: now - 1000 };
+            var enRuTrans = { id: 'en_ru', title: 'Third chip launched', titleRu: 'Выпущен третий чип', desc: 'Details inside.', descRu: 'Подробности внутри.', link: 'https://example.com/en3', src: 'The Verge', lang: 'en', w: 1.2, date: now - 2000 };
+            win.state.items = [enNoTrans, enAsciiTitleRu, enRuTrans];
+            win.state.sort = 'hot';
+            win.state.query = '';
+            win.state.globalSearchActive = false;
+            win.state.hideRead = false;
+            win.renderFeed();
+            assertEq('v4.8 EN item without titleRu shows EN badge', doc.querySelector('#card-en_no .badge-lang') && doc.querySelector('#card-en_no .badge-lang').textContent.trim(), 'EN');
+            assertEq('v4.8 EN item without titleRu has no RU Перевод badge', doc.querySelector('#card-en_no .badge-translated'), null);
+            assertEq('v4.8 EN item with non-Cyrillic titleRu shows EN badge', doc.querySelector('#card-en_asc .badge-lang') && doc.querySelector('#card-en_asc .badge-lang').textContent.trim(), 'EN');
+            assertEq('v4.8 EN item with Cyrillic titleRu shows RU Перевод badge', doc.querySelector('#card-en_ru .badge-translated') && doc.querySelector('#card-en_ru .badge-translated').textContent.trim(), 'RU Перевод');
+
+            // 3. shared-core.js normalizeEntities() does NOT corrupt насадка/насаждения
+            assert('v4.8 normalizeEntities exists', Boolean(win.NewsShared && typeof win.NewsShared.normalizeEntities === 'function'));
+            var normNas = win.NewsShared.normalizeEntities('насадка и насаждения в парке');
+            assert('v4.8 normalizeEntities preserves насадка and насаждения',
+              normNas.indexOf('насадка') >= 0 && normNas.indexOf('насаждения') >= 0 && normNas.indexOf('nasa') === -1,
+              normNas);
+            var normNasa = win.NewsShared.normalizeEntities('наса запустило телескоп');
+            assert('v4.8 normalizeEntities still normalizes standalone наса -> nasa',
+              normNasa.indexOf(' nasa ') >= 0, normNasa);
+
+            // 4. ranking.js банк-эмитент matches банк, ва-банк does NOT match банк, суда does not falsely trigger breaking
+            assertEq('v4.8 matchesWatchlist "банк" matches "банк-эмитент"',
+              win.matchesWatchlist({ title: 'Новый банк-эмитент обновил правила', desc: '' }, ['банк']), true);
+            assertEq('v4.8 matchesWatchlist "банк" does NOT match "ва-банк"',
+              win.matchesWatchlist({ title: 'Игрок пошел ва-банк в матче', desc: '' }, ['банк']), false);
+            assertEq('v4.8 matchesBlocklist "банк" matches "банк-эмитент"',
+              win.matchesBlocklist({ title: 'Новый банк-эмитент обновил правила', desc: '' }, ['банк']), true);
+            assertEq('v4.8 matchesBlocklist "банк" does NOT match "ва-банк"',
+              win.matchesBlocklist({ title: 'Игрок пошел ва-банк в матче', desc: '' }, ['банк']), false);
+            var basePlain = { id: 'brk0', title: 'Обычная заметка о погоде', desc: 'Спокойный день.', date: now, w: 1.0, clusterCount: 1 };
+            var sudaItem = { id: 'brk1', title: 'Новые суда вышли в плавание', desc: 'Обычный рейс.', date: now, w: 1.0, clusterCount: 1 };
+            var sudItem = { id: 'brk2', title: 'Решение суда вступило в силу', desc: 'Официальная информация.', date: now, w: 1.0, clusterCount: 1 };
+            assert('v4.8 "суда" (ships) does not falsely trigger breaking boost',
+              Math.abs(win.hotScore(sudaItem, 'ALL') - win.hotScore(basePlain, 'ALL')) < 0.01,
+              'suda=' + win.hotScore(sudaItem, 'ALL') + ' plain=' + win.hotScore(basePlain, 'ALL'));
+            assert('v4.8 "суде"/"судом" triggers breaking boost (sanity check)',
+              win.hotScore({ id: 'brk3', title: 'Заседание в суде завершилось', desc: '', date: now, w: 1.0, clusterCount: 1 }, 'ALL') > win.hotScore(basePlain, 'ALL') * 1.2);
+            void sudItem;
+
+            // 5. core.js splitSentences() preserves руб., т. д., долл. and buildStoryTimeline() handles ё
+            var abbrSents = win.splitSentences('Бюджет составил 500 руб. и 10 долл. на проект, и т. д. для всех отделов. Второй абзац уже отдельно.');
+            assert('v4.8 splitSentences preserves руб., долл., т. д.',
+              abbrSents.length === 2 &&
+              abbrSents[0].indexOf('руб.') >= 0 &&
+              abbrSents[0].indexOf('долл.') >= 0 &&
+              abbrSents[0].indexOf('т. д.') >= 0,
+              JSON.stringify(abbrSents));
+            var yoTimeline = win.buildStoryTimeline({
+              id: 'yo1',
+              title: 'Полёт корабля прошёл успешно',
+              link: 'https://example.com/yo1',
+              src: 'РБК',
+              date: now - 60000,
+              clusterItems: [
+                { src: 'РБК', title: 'Полёт корабля прошёл успешно', date: now - 60000, link: 'https://example.com/yo1' },
+                { src: 'ТАСС', title: 'Полет корабля прошел успешно', date: now, link: 'https://example.com/yo2' }
+              ]
+            });
+            assert('v4.8 buildStoryTimeline handles ё/е equivalence gracefully',
+              Array.isArray(yoTimeline) && yoTimeline.length === 2,
+              JSON.stringify(yoTimeline));
+
+            // 6. #btn-brand tap target >= 36x36px
+            var brandEl = doc.getElementById('btn-brand');
+            var brandRect = brandEl ? brandEl.getBoundingClientRect() : { width: 0, height: 0 };
+            assert('v4.8 #btn-brand tap target >= 36x36px at 375px',
+              brandRect.width >= 36 && brandRect.height >= 36,
+              brandRect.width + 'x' + brandRect.height);
+          }
+
           testV47SyncAc3ToAc7();
+          testV48Regressions();
 
           Promise.resolve()
             .then(testJsLookbehindAndNoTts)

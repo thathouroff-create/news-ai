@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://thathouroff-create.github.io/news-ai/"><img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-blue?style=for-the-badge&logo=github" alt="Live Demo"></a>
-  <img src="https://img.shields.io/badge/Version-4.7.0-emerald?style=for-the-badge" alt="Version 4.7.0">
+  <img src="https://img.shields.io/badge/Version-4.8.0-emerald?style=for-the-badge" alt="Version 4.8.0">
   <img src="https://img.shields.io/badge/PWA-Offline%20Ready-success?style=for-the-badge&logo=pwa" alt="PWA Ready">
   <img src="https://img.shields.io/badge/Security-Strict%20CSP%20%2B%20Zero%20XSS-purple?style=for-the-badge" alt="Security">
 </p>
@@ -51,17 +51,17 @@
 ### 4. 🎨 Адаптивный дизайн и UX
 * **Сетка из 8 рубрик без горизонтальной прокрутки:** `4×2` на смартфонах/планшетах (`< 860px`) и `8×1` на десктопе (`>= 860px`), проверено от `320px @ 135%`. На мобильных при фокусе поиска панель вкладок компактно сворачивается.
 * **Плавная автокомпактная шапка:** сворачивание через `grid-template-rows: 1fr → 0fr` + `translateY(-8px)` с `overflow-anchor: none`, cooldown `400 мс` и гистерезисом прокрутки.
-* **3 контрастные темы (WCAG AA+):** Тёмная (OLED), Светлая, Индиго; бейджи для всех изданий (`.src-tone-bbc`, `dw`, `news3d`, `verge`, `ars`, `tc` и др.); Zero-FOUC загрузка темы через `js/theme-boot.js`; масштаб шрифта `85%–135%`; тач-зоны `>=36px`.
+* **Единая монохромная система векторных SVG-иконок (`js/icons.js`, `window.NewsIcons`):** все UI-эмодзи в шапке, табах, карточках, модалках и ярлыках манифеста заменены на чёткие outline-SVG в стиле Lucide (`currentColor`, `stroke-width="1.85"`, zero inline `style=`).
 * **Отложенный баннер установки PWA и скролл-память:** `#pwa-install-banner` появляется только после прокрутки или взаимодействия, а позиция прокрутки сохраняется по ключу `${cat}:${sort}`.
 
 ### 5. 📈 Финансы и погода
 * **Курсы валют ЦБ РФ:** `USD`, `EUR`, `CNY` с учётом номинала, суточного изменения и валидацией `history7d` + HiDPI Sparkline графиком (Canvas).
 * **Погода Open-Meteo:** виджет в шапке, подробная карточка и округление координат геопозиции до 2 знаков (`~1.1 км`) для приватности.
 
-### 6. 🔒 Безопасность и офлайн (`AppSec & PWA v4.7.0`)
+### 6. 🔒 Безопасность и офлайн (`AppSec & PWA v4.8.0`)
 * **Строгий CSP и приватность:** `script-src 'self'`, `style-src 'self'`, `img-src 'self' https: data:`, `<meta name="referrer" content="no-referrer">`, 0 `preconnect` к внешним API, 0 inline `style=` / `on*=`, 0 RegExp lookbehind.
 * **Защита от XSS:** 5-символьное экранирование `escHtml()`, `safeUrl()` для ссылок и строгий `safeImgUrl()` (`https:` для внешних картинок).
-* **Service Worker `v4.7.0`:** Cache-First для версионированных ассетов (`?v=4.7.0` и `icons/`), network-first для навигации, канонические ключи `./data/*.json`, очистка по команде `CLEAR_OFFLINE_DATA`, оптимизированные иконки (`icon-maskable-512.png` < 30 КБ) и localhost-фоллбэк `data/sample.json`.
+* **Service Worker `v4.8.0`:** Cache-First для версионированных ассетов (`?v=4.8.0` и `icons/`), network-first для навигации, канонические ключи `./data/*.json`, очистка по команде `CLEAR_OFFLINE_DATA` (включая `api.open-meteo.com`), безопасный `503` офлайн-фоллбэк, оптимизированные иконки (`icon-maskable-512.png` < 30 КБ) и localhost-фоллбэк `data/sample.json`.
 
 ---
 
@@ -70,19 +70,20 @@
 ```text
 news-ai/
 ├── index.html                   # Семантическая разметка (Bento Desktop + Mobile Shell + #briefing-modal)
-├── styles.css                   # Дизайн-система v4.7.0 (WCAG AA+, 3 темы, плавная шапка, bottom-sheet)
+├── styles.css                   # Дизайн-система v4.8.0 (WCAG AA+, 3 темы, плавная шапка, bottom-sheet)
 ├── js/
 │   ├── theme-boot.js            # Zero-FOUC инициализация темы и масштаба шрифта в <head>
 │   ├── shared-core.js           # Единое UMD-ядро (браузер + Node.js): FEEDS, cyrb53 makeId, STOPWORDS
 │   ├── core.js                  # safeUrl, safeImgUrl, splitSentences, extractThreeFacts, де-кликбейт
-│   ├── storage.js               # localStorage v4.7.0 (офлайн-пакет, блок-лист, порядок вкладок, закладки)
+│   ├── storage.js               # localStorage v4.8.0 (офлайн-пакет, блок-лист, порядок вкладок, закладки)
 │   ├── ranking.js               # Hot Score 3.1 (Schwartzian), Watchlist/Blocklist границы слов
+│   ├── icons.js                 # Единая система монохромных векторных SVG-иконок (NewsIcons)
 │   ├── ui.js                    # Рендер карточек, инкрементальный Load More, ридер, брифинг и график ЦБ
 │   └── app.js                   # Состояние, split-JSON/sample загрузчик, офлайн-пакет, брифинг и события
-├── sw.js                        # Service Worker v4.7.0 (Cache-First статики, CLEAR_OFFLINE_DATA, SKIP_WAITING)
+├── sw.js                        # Service Worker v4.8.0 (Cache-First статики, CLEAR_OFFLINE_DATA, SKIP_WAITING)
 ├── manifest.json                # Манифест PWA (start_url: "./", maskable PNG, ярлыки)
-├── VERSION                      # Текущая версия (4.7.0)
-├── fetch-feeds.js               # Серверный RSS-сборщик (Node.js + shared-core, квоты >=4, v4.7)
+├── VERSION                      # Текущая версия (4.8.0)
+├── fetch-feeds.js               # Серверный RSS-сборщик (Node.js + shared-core, квоты >=4, динамический VERSION)
 ├── data/
 │   ├── sample.json              # Локальный fallback-снапшот для localhost-разработки (по 2 статьи в 8 рубриках)
 │   ├── meta.json                # Метаданные снапшота, курсы ЦБ РФ (7 дней) и погода (gh-pages)
@@ -98,7 +99,7 @@ news-ai/
 ├── LICENSE                      # Лицензия MIT
 └── .github/workflows/
     ├── deploy.yml               # Изолированный деплой .dist/ на GitHub Pages
-    └── update-feeds.yml         # Тестирование (node --test) + обновление лент + строгая валидация v4.7
+    └── update-feeds.yml         # Тестирование (node --test) + обновление лент + строгая валидация v4.8
 ```
 
 ---

@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.7 — Unified Serverless Data Pipeline (fetch-feeds.js)
+ * NEWS AI v4.8 — Unified Serverless Data Pipeline (fetch-feeds.js)
  * Features:
  *  - Shared core (js/shared-core.js) with 53-bit cyrb53 IDs & anti-magnet stopwords
  *  - Accurate RFC-2822 & ISO-8601 date parser + live-wire RSS order
@@ -8,7 +8,7 @@
  *  - Semantic Story Clustering (minSize<=3 strict guard + reputation/freshness leader + max date)
  *  - Adaptive per-source quota (>=4/source) & pre-ranking before max-2 diversity cap
  *  - Chunked EN->RU translation fallback (<=420 chars) + dual-key prevTransMap (id + canonicalUrl)
- *  - Compact JSON serialization (fullText/fullTextRu <=780, EN dual-lang fullText <=650, v4.7)
+ *  - Compact JSON serialization (fullText/fullTextRu <=780, EN dual-lang fullText <=650, v4.8)
  *  - Bundled 7-day CBR currency history + Open-Meteo default weather
  */
 
@@ -51,6 +51,15 @@ const MAX_ITEMS_PER_CATEGORY = 60;
 const SOURCE_QUOTA = 4;
 const TRANSLATE_CONCURRENCY = 4;
 const TRANSLATE_DELAY_MS = 120;
+const FEED_VERSION = (() => {
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8').trim();
+    const parts = raw.split('.');
+    return parts.length >= 2 ? `${parts[0]}.${parts[1]}` : (raw || '4.8');
+  } catch {
+    return '4.8';
+  }
+})();
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -72,6 +81,8 @@ function cleanText(html, maxLen) {
     .replace(/<\/(p|div|br|li|h[1-6])>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
   const decoded = decodeEntities(stripped)
+    .replace(/<(style|script|iframe|noscript)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/[ \t\r]+/g, ' ')
     .replace(/\n\s*\n+/g, '\n\n')
     .trim();
@@ -121,7 +132,7 @@ function extractImageUrl(it) {
   const rawHtml = (it.contentEncoded || '') + (it.description || '') + (it.content || '');
   const m = rawHtml.match(/<img[^>]+src=["'](https:\/\/[^"'>\s]+)/i);
   if (m) {
-    const safeImg = toSafeHttpsImage(m[1]);
+    const safeImg = toSafeHttpsImage(decodeEntities(m[1]));
     if (safeImg) return safeImg;
   }
   return null;
@@ -361,7 +372,7 @@ async function translateItemBatched(it, deps = {}) {
       if (!hasCyrillic(partRu)) partRu = await mm(chunks[ci]);
       if (hasCyrillic(partRu)) outChunks.push(partRu.trim());
     }
-    if (outChunks.length > 0) {
+    if (outChunks.length === chunks.length && outChunks.length > 0) {
       fRu = outChunks.join(' ');
     }
   }
@@ -490,7 +501,7 @@ function clusterAndDiversify(items, now = Date.now()) {
     for (const c of clusters) {
       if (c.src !== it.src && Math.abs(c.date - it.date) < 24 * 3600 * 1000) {
         const m = similarityMetrics(c._tokens, tokens);
-        const minSize = Math.min(c._tokens.length, tokens.length);
+        const minSize = m.minSize;
         const isMatch = minSize <= 2
           ? (m.inter >= 2 && m.jaccard >= 0.50)
           : (minSize === 3
@@ -694,10 +705,19 @@ async function main() {
       let items = await fetchSourceWithFallback(srcDef);
       if (items.length === 0 && prevSourceItems.has(srcDef.name)) {
         console.warn(`[FALLBACK] Retaining cached items for ${srcDef.name}`);
-        items = prevSourceItems.get(srcDef.name).slice(0, 15).map(it => {
+        const seenFallbackIds = new Set();
+        const seenFallbackLinks = new Set();
+        const dedupFallback = [];
+        for (const it of prevSourceItems.get(srcDef.name)) {
           const link = canonicalizeUrl(it.link);
-          return { ...it, link, id: link !== '#' ? makeId(link) : it.id };
-        });
+          const id = link !== '#' ? makeId(link) : it.id;
+          if ((id && seenFallbackIds.has(id)) || (link !== '#' && seenFallbackLinks.has(link))) continue;
+          if (id) seenFallbackIds.add(id);
+          if (link !== '#') seenFallbackLinks.add(link);
+          dedupFallback.push({ ...it, link, id });
+          if (dedupFallback.length >= 15) break;
+        }
+        items = dedupFallback;
         failedSources.push(srcDef.name);
       } else if (items.length === 0) {
         failedSources.push(srcDef.name);
@@ -773,7 +793,7 @@ async function main() {
 
   // Write tiny meta.json + per-category <CAT>.json files (5-6x faster initial load on mobile)
   const metaPayload = {
-    version: '4.7',
+    version: FEED_VERSION,
     ts: snapTs,
     categories: Object.keys(output),
     counts: Object.fromEntries(Object.keys(output).map(k => [k, output[k].length])),
@@ -785,7 +805,7 @@ async function main() {
   for (const cat of Object.keys(output)) {
     fs.writeFileSync(
       path.join(dataDir, `${cat}.json`),
-      JSON.stringify({ version: '4.7', cat, ts: snapTs, items: output[cat] })
+      JSON.stringify({ version: FEED_VERSION, cat, ts: snapTs, items: output[cat] })
     );
   }
 
@@ -800,7 +820,7 @@ async function main() {
     });
   }
   const payload = {
-    version: '4.7',
+    version: FEED_VERSION,
     ts: snapTs,
     health,
     rates: finalRates,
@@ -810,7 +830,7 @@ async function main() {
 
   const jsonStr = JSON.stringify(payload);
   fs.writeFileSync(outFile, jsonStr);
-  console.log(`Successfully wrote v4.7 split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
+  console.log(`Successfully wrote v${FEED_VERSION} split snapshots + latest.json (${Math.round(jsonStr.length / 1024)} KB, ${totalClusters} clusters) to ${dataDir}`);
 }
 
 if (require.main === module) {

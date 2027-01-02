@@ -1,8 +1,8 @@
 {
-  "version": "4.7",
+  "version": "4.8",
   "ts": 1798696800000,
   "health": {
-    "okSources": 34,
+    "okSources": 36,
     "failedSources": []
   },
   "rates": {

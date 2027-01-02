@@ -1,5 +1,22 @@
 # 📋 News AI — История изменений (`CHANGELOG.md`)
 
+## [4.8.0] — 2027-01-02
+### ✨ Векторная система SVG-иконок и исправления по результатам Cold Audit
+- **Единая система векторных SVG-иконок (`js/icons.js`, `index.html`, `js/core.js`, `js/ui.js`, `js/app.js`, `manifest.json`, `styles.css`):**
+  - Добавлен модуль `js/icons.js` (`window.NewsIcons.svg(name, cls)` со строгим allowlist, `viewBox="0 0 24 24"`, `stroke="currentColor"`, `stroke-width="1.85"`, `aria-hidden="true"`, без inline `style=`).
+  - Все стандартные эмодзи и Unicode-глифы в интерфейсе, тостах, погоде (`weatherIconAndDesc` → `{ name, ic, text }`) и ярлыках `manifest.json` заменены на чёткие монохромные SVG-иконки (`.ui-ic`, `.ui-ic-sm`, `.ui-ic-lg`, `.ui-ic-fill`, `.ui-ic-spin`).
+- **Исправления Cold Audit (MAJOR):**
+  - `styles.css`: устранён перенос/обрезка `.seg-control` на десктопе и планшете (`minmax(0, 1fr)`, `flex-shrink: 0`, комфортная `min-width`); увеличен тач-таргет `#btn-brand` до `>=36×36px` на `<=380px`.
+  - `js/app.js`: исправлен переход `#bookmarks` → `Главное`/`Свежее` (автозагрузка ленты при `state.items.length === 0`); сброс `globalSearchLoading` и bump `loadSeq` при очистке/выходе из поиска; очистка устаревших `state.items` при смене категории/сбое без кэша; защита `downloadOfflinePack()` от гонки cancel/restart (`reqSeq === state.offlinePackSeq`).
+  - `js/ui.js`: честный бейдж `RU Перевод` только при наличии кириллического `titleRu` (иначе `EN`); устранено дублирование `clusterItems` между `#reader-perspectives` и `#reader-timeline`.
+  - `fetch-feeds.js`: дедупликация `prevSourceItems` при фоллбэке, сохранение `fullTextRu` только при успешном переводе всех чанков, динамический `FEED_VERSION` из файла `VERSION`, декодирование HTML-сущностей в `<img src>` и очистка двойного экранирования тегов в `cleanText()`, переиспользование `m.minSize`.
+  - `sw.js`: безопасный `503 Response('Offline')` при пустом кэше навигации и очистка `api.open-meteo.com` в `CLEAR_OFFLINE_DATA`.
+- **Исправления Cold Audit (MINOR / Perf / CI):**
+  - Мемоизация скомпилированных regex для `watchlist`/`blocklist`, единый `Date.now()` в `rankAndDiversify()`, точный дефисный матч (`банк-эмитент` да, `ва-банк` нет), сужение `суда` в `breaking`, `descRu || desc` в `mediaMul` (`js/ranking.js`).
+  - Границы слов для `nasa|наса` (`js/shared-core.js`), расширение сокращений в `splitSentences()` и `ё`/стоп-слова в `buildStoryTimeline()` (`js/core.js`).
+  - `fetchWithTimeout()` + проверка `r.ok` во всех клиентских `fetch()`, булев возврат `safeStorageSet()`, точечное обновление кнопки закладки в ридере, защита `share()` от `'#'` (`js/app.js`), поиск с `trim()` и учётом оригинального EN-текста (`js/ui.js`).
+  - Удалены дубли `indigo` `.badge-source.src-tone-*` и лишний `@media(min-width:600px)` `.tabs-grid` (`styles.css`); `update-feeds.yml` переведён на `'4.8'` с warning вместо abort при `1 <= len < 5`; `data/sample.json` обновлён до `'4.8'` / `okSources: 36`.
+
 ## [4.7.0] — 2026-12-31
 ### 🚀 Офлайн-пакет с очисткой, Дайджест 60с, Сравнение СМИ, Минус-слова и Единое ядро
 - **Офлайн-пакет («Читать в дороге») с полным удалением (`index.html`, `js/storage.js`, `js/ui.js`, `js/app.js`, `sw.js`):**

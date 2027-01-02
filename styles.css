@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   NEWS AI v4.7.0 — ADAPTIVE DESKTOP & MOBILE DESIGN SYSTEM
+   NEWS AI v4.8.0 — ADAPTIVE DESKTOP & MOBILE DESIGN SYSTEM
    PC Bento Grid · Mobile-First · WCAG AA High-Contrast · Zero Collision
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -108,6 +108,33 @@ button:focus-visible,a:focus-visible,input:focus-visible{
 a{color:inherit;text-decoration:none}
 
 .is-hidden{display:none!important}
+/* ── Unified Monochrome Vector Icons (Lucide-style) ── */
+.ui-ic{width:1em;height:1em;flex-shrink:0;vertical-align:middle;display:inline-block}
+.ui-ic-sm{width:.88em;height:.88em}
+.ui-ic-lg{width:2.1rem;height:2.1rem}
+.ui-ic-fill{fill:currentColor}
+.ui-ic-spin{animation:spin .85s linear infinite}
+.empty-icon{display:flex;align-items:center;justify-content:center;color:var(--c-text3);margin-bottom:10px}
+.pwa-icon{display:grid;place-items:center;color:var(--c-accent)}
+.seg,.theme-chip,.digest-toggle,.digest-chevron,.status-banner-text,.modal-head h3,.btn-primary,.btn-secondary,.card-link,.badge-cluster,.badge-read,.badge-watch,.badge-clean,.watchlist-chip,.blocklist-chip,.source-chip{
+  display:inline-flex;align-items:center;gap:4px;
+}
+.seg{justify-content:center}
+.theme-chip{justify-content:center}
+.btn-secondary{justify-content:center}
+.status-banner-text{display:flex;align-items:center;gap:6px}
+.digest-chevron{gap:4px}
+.tab-ic{display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.tab-ic .ui-ic{width:1.15em;height:1.15em}
+.weather-stat-val{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.briefing-widgets-summary{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.reader-vpn-note{display:flex;align-items:flex-start;gap:7px}
+.reader-vpn-note .ui-ic{margin-top:2px}
+.icon-btn .ui-ic{width:18px;height:18px}
+.modal-x .ui-ic,.banner-close .ui-ic,.pwa-close .ui-ic{width:16px;height:16px}
+.reader-nav-btn .ui-ic,.tab-move-btn .ui-ic{width:16px;height:16px}
+.pill .ui-ic{width:1.05em;height:1.05em}
+.badge .ui-ic{width:.92em;height:.92em}
 .empty-sub{font-size:.82rem;margin:8px 0;color:var(--c-text2)}
 .empty-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 .rate-diff{font-weight:700}
@@ -216,14 +243,14 @@ a{color:inherit;text-decoration:none}
 .search-clear:hover{color:var(--c-text);background:var(--c-surface2)}
 
 /* ── Segmented Control ── */
-.sort-row{display:flex;align-items:center;justify-content:space-between;gap:6px 8px;flex-wrap:wrap;min-width:0}
+.sort-row{display:flex;align-items:center;justify-content:space-between;gap:6px 8px;flex-wrap:wrap;min-width:0;flex-shrink:0}
 .seg-control{
-  position:relative;display:grid;grid-template-columns:repeat(3,1fr);
+  position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
   background:var(--c-surface);border:1px solid var(--c-border);border-radius:10px;
-  padding:2px;flex:1 1 225px;min-width:min(100%,225px);max-width:340px;
+  padding:2px;flex:1 1 260px;min-width:min(100%,260px);max-width:380px;
 }
 .seg{
-  text-align:center;padding:8px 3px;min-height:36px;font-size:clamp(10px,.68rem,12.5px);font-weight:700;
+  text-align:center;padding:8px 4px;min-height:36px;font-size:clamp(10px,.69rem,12.5px);font-weight:700;
   border:0;background:0;color:var(--c-text2);border-radius:8px;
   position:relative;z-index:1;transition:color .2s;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;
 }
@@ -330,16 +357,13 @@ a{color:inherit;text-decoration:none}
 .badge-source{background:var(--c-accent-soft);color:var(--c-accent)}
 /* Distinct WCAG AA+ safe publisher accent badges (Dark / Indigo / Light >= 4.5:1) */
 .badge-source.src-tone-rbc{background:rgba(16,185,129,.14);color:#6ee7b7}
-.badge-source.src-tone-tass{background:rgba(56,189,248,.14);color:#7dd3fc}
+.badge-source.src-tone-tass,.badge-source.src-tone-space,.badge-source.src-tone-habr{background:rgba(56,189,248,.14);color:#7dd3fc}
 .badge-source.src-tone-ria{background:rgba(56,189,248,.15);color:#bae6fd}
-.badge-source.src-tone-prime{background:rgba(251,191,36,.15);color:#fde68a}
+.badge-source.src-tone-prime,.badge-source.src-tone-vedomosti{background:rgba(251,191,36,.15);color:#fde68a}
 .badge-source.src-tone-kommersant{background:rgba(148,163,184,.16);color:var(--c-text)}
-.badge-source.src-tone-vedomosti{background:rgba(251,191,36,.15);color:#fde68a}
 .badge-source.src-tone-ai{background:rgba(168,85,247,.16);color:#d8b4fe}
-.badge-source.src-tone-space{background:rgba(56,189,248,.15);color:#7dd3fc}
 .badge-source.src-tone-sci{background:rgba(45,212,191,.14);color:#5eead4}
 .badge-source.src-tone-games{background:rgba(251,113,133,.14);color:#fda4af}
-.badge-source.src-tone-habr{background:rgba(56,189,248,.14);color:#7dd3fc}
 .badge-source.src-tone-bbc{background:rgba(248,113,113,.15);color:#fca5a5}
 .badge-source.src-tone-dw{background:rgba(59,130,246,.16);color:#93c5fd}
 .badge-source.src-tone-news3d{background:rgba(251,146,60,.15);color:#fdba74}
@@ -348,23 +372,8 @@ a{color:inherit;text-decoration:none}
 .badge-source.src-tone-tc{background:rgba(52,211,153,.15);color:#6ee7b7}
 
 html[data-theme="indigo"] .badge-source{color:#c7d2fe;background:rgba(129,140,248,.14)}
-html[data-theme="indigo"] .badge-source.src-tone-rbc{background:rgba(16,185,129,.16);color:#6ee7b7}
-html[data-theme="indigo"] .badge-source.src-tone-tass{background:rgba(56,189,248,.16);color:#7dd3fc}
-html[data-theme="indigo"] .badge-source.src-tone-ria{background:rgba(56,189,248,.16);color:#bae6fd}
-html[data-theme="indigo"] .badge-source.src-tone-prime{background:rgba(251,191,36,.16);color:#fde68a}
 html[data-theme="indigo"] .badge-source.src-tone-kommersant{background:rgba(148,163,184,.18);color:#eef2ff}
-html[data-theme="indigo"] .badge-source.src-tone-vedomosti{background:rgba(251,191,36,.16);color:#fde68a}
 html[data-theme="indigo"] .badge-source.src-tone-ai{background:rgba(168,85,247,.18);color:#e9d5ff}
-html[data-theme="indigo"] .badge-source.src-tone-space{background:rgba(56,189,248,.16);color:#7dd3fc}
-html[data-theme="indigo"] .badge-source.src-tone-sci{background:rgba(45,212,191,.16);color:#5eead4}
-html[data-theme="indigo"] .badge-source.src-tone-games{background:rgba(251,113,133,.16);color:#fda4af}
-html[data-theme="indigo"] .badge-source.src-tone-habr{background:rgba(56,189,248,.16);color:#7dd3fc}
-html[data-theme="indigo"] .badge-source.src-tone-bbc{background:rgba(248,113,113,.16);color:#fca5a5}
-html[data-theme="indigo"] .badge-source.src-tone-dw{background:rgba(59,130,246,.18);color:#93c5fd}
-html[data-theme="indigo"] .badge-source.src-tone-news3d{background:rgba(251,146,60,.16);color:#fdba74}
-html[data-theme="indigo"] .badge-source.src-tone-verge{background:rgba(232,121,249,.16);color:#f0abfc}
-html[data-theme="indigo"] .badge-source.src-tone-ars{background:rgba(245,158,11,.16);color:#fcd34d}
-html[data-theme="indigo"] .badge-source.src-tone-tc{background:rgba(52,211,153,.16);color:#6ee7b7}
 
 html[data-theme="light"] .badge-source{background:rgba(37,99,235,.08);color:#1e40af}
 html[data-theme="light"] .badge-source.src-tone-rbc{background:rgba(4,120,87,.10);color:#065f46}
@@ -486,7 +495,6 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 
 /* ── Tablet & Desktop Adaptive Breakpoints ── */
 @media(min-width:600px){
-  .tabs-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .tab{flex-direction:row;gap:5px;min-height:38px;font-size:.76rem;padding:7px 6px}
   .card-img{width:104px;height:76px}
 }
@@ -500,6 +508,8 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
   .pwa-banner{display:none!important}
   .header-top{padding:10px 18px}
   .header-controls-inner{flex-direction:row;align-items:center;justify-content:space-between;padding:5px 18px 8px;gap:14px}
+  .sort-row{flex-wrap:nowrap;flex-shrink:0}
+  .seg-control{flex:0 0 auto;min-width:295px}
   .tabs-grid{padding:0 18px 10px;gap:8px}
   .feed-container{max-width:960px;padding:12px max(18px,env(safe-area-inset-right,0px)) 80px max(18px,env(safe-area-inset-left,0px))}
   .news-feed{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -517,12 +527,14 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 /* Narrow Phone Safeguards (320px - 380px) */
 @media(max-width:380px){
   .brand-name{display:none}
+  .brand{min-width:36px;min-height:36px;justify-content:center}
   .header-top{padding:7px 8px;gap:4px}
-  .brand-logo{width:28px;height:28px;border-radius:8px;font-size:.82rem}
+  .brand-logo{width:30px;height:30px;border-radius:8px;font-size:.82rem}
   .header-widgets{gap:3px}
   .pill{padding:3px 6px;gap:3px;font-size:10px}
   .header-controls-inner,.tabs-grid,.banners-wrap{padding-left:10px;padding-right:10px}
-  .seg{padding:7px 2px;font-size:clamp(10px,.65rem,11.5px)}
+  .seg-control{flex:1 1 100%;min-width:100%}
+  .seg{padding:6px 2px;gap:3px;font-size:clamp(10px,3vw,12px)}
   .act{padding:4px 7px}
 }
 
@@ -537,7 +549,7 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 
 /* Empty state */
 .empty{grid-column:1 / -1;text-align:center;padding:48px 16px;color:var(--c-text2)}
-.empty-icon{font-size:2.4rem;margin-bottom:10px}
+.empty-icon{font-size:2.4rem;margin-bottom:10px;display:flex;align-items:center;justify-content:center;color:var(--c-text3)}
 .empty-title{font-size:1.02rem;font-weight:700;color:var(--c-text);margin-bottom:4px}
 
 /* ── PWA Banner ── */

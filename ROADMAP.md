@@ -1,6 +1,10 @@
 # 🗺️ News AI — Product Roadmap (`ROADMAP.md`)
 
-- **Актуальная версия**: `v4.7.0` (`VERSION`)
+- **Актуальная версия**: `v4.8.0` (`VERSION`)
+
+## ✅ Выполнено в релизе v4.8.0 (Январь 2027)
+- [x] **Монохромная векторная система SVG-иконок (`js/icons.js`):** единый набор Lucide-style иконок (`window.NewsIcons.svg`) вместо эмодзи во всём UI, погоде и `manifest.json`.
+- [x] **Исправления Cold Audit (UI / SW / Pipeline / Perf):** `.seg-control` и `#btn-brand >= 36px`, `#bookmarks` → `Главное`/`Свежее`, `searchAllCategories()`/`downloadOfflinePack()` гонки, честный бейдж `RU Перевод`/`EN`, устранение дубля `#reader-perspectives`/`#reader-timeline`, `503` офлайн-фоллбэк и очистка `open-meteo` в `sw.js`, динамический `FEED_VERSION`, `fetchWithTimeout()`, мемоизация regex и `update-feeds.yml` v4.8.
 
 ## ✅ Выполнено в релизе v4.7.0 (Декабрь 2026)
 - [x] **Офлайн-пакет («Читать в дороге») с полным удалением:** `downloadOfflinePack()` сохраняет 8 рубрик и `meta.json` в `localStorage` + `CacheStorage`, а `clearOfflinePack()` (`sw.js` `CLEAR_OFFLINE_DATA`) удаляет все `fc_*`, `news_offline_pack_meta` и `/data/*.json`, не затрагивая закладки и настройки.

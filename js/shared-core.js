@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.7.0 — Unified Shared Core (Browser UMD + Node.js)
+ * NEWS AI v4.8.0 — Unified Shared Core (Browser UMD + Node.js)
  * Zero DOM side effects, zero RegExp lookbehind (Safari < 16.4 compatible).
  */
 (function (root, factory) {
@@ -190,7 +190,7 @@
       .replace(/\b(gpt|claude|gemini|llama|qwen|deepseek|grok)[\s-]+(r?\d+(?:\.\d+)?)\b/gi, function (_, m, v) {
         return ' ' + m.toLowerCase() + v.replace(/\./g, '') + ' ';
       })
-      .replace(/nasa|наса/g, ' nasa ');
+      .replace(/(^|[^a-zа-яё0-9])(nasa|наса)(?=[^a-zа-яё0-9]|$)/gi, '$1 nasa ');
   }
 
   return {

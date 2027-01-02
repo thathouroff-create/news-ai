@@ -1,11 +1,11 @@
 /**
- * NEWS AI v4.7.0 — Safe Versioned Storage, Offline Pack Meta, Blocklist, Tab Order & Bookmarks
+ * NEWS AI v4.8.0 — Safe Versioned Storage, Offline Pack Meta, Blocklist, Tab Order & Bookmarks
  * Guards every localStorage/sessionStorage call, recovers from corrupted JSON,
  * evicts feed caches and trims news_tr on QuotaExceededError.
  */
 'use strict';
 
-var FEED_CACHE_SCHEMA = '4.7.0';
+var FEED_CACHE_SCHEMA = '4.8.0';
 
 function safeStorageGet(key) {
   try { return localStorage.getItem(key); }
@@ -25,6 +25,7 @@ function safeStorageRemove(key) {
 function safeStorageSet(key, valStr) {
   try {
     localStorage.setItem(key, valStr);
+    return true;
   } catch (e) {
     try {
       var cats = typeof CATEGORIES !== 'undefined' ? CATEGORIES : ['ALL', 'WORLD', 'TECH', 'ECONOMY', 'SCIENCE', 'GAMES', 'AI', 'SPACE'];
@@ -50,7 +51,10 @@ function safeStorageSet(key, valStr) {
         }
       }
       localStorage.setItem(key, valStr);
-    } catch (e2) {}
+      return true;
+    } catch (e2) {
+      return false;
+    }
   }
 }
 
@@ -262,7 +266,7 @@ function buildBookmarksExportPayload(bookmarks) {
   var list = Array.isArray(bookmarks) ? bookmarks : [];
   return JSON.stringify({
     app: 'news-ai',
-    version: '4.7',
+    version: '4.8',
     exportedAt: new Date().toISOString(),
     bookmarks: list.slice(0, 200)
   }, null, 2);
