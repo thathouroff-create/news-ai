@@ -969,10 +969,15 @@ function renderWeatherModal() {
   var info = weatherIconAndDesc(safeFiniteNumber(rawW.code, 0));
   var sign = temp > 0 ? '+' : '';
   var fSign = feelsLike > 0 ? '+' : '';
+  var updatedHtml = '';
+  if (typeof state !== 'undefined' && state.weatherUpdatedAt > 0) {
+    updatedHtml = '<div class="weather-updated">Обновлено в ' + escHtml(formatShortTime(state.weatherUpdatedAt)) + '</div>';
+  }
   box.innerHTML =
     '<div class="weather-stat"><div class="weather-stat-val">' + uiIcon(info.name) + ' ' + sign + temp + '°C</div><div class="weather-stat-lbl">' + escHtml(rawW.city || 'Москва') + ' · ' + info.text + '</div></div>' +
     '<div class="weather-stat"><div class="weather-stat-val">' + fSign + feelsLike + '°C</div><div class="weather-stat-lbl">Ощущается как</div></div>' +
-    '<div class="weather-stat weather-stat-wide"><div class="weather-stat-val">' + uiIcon('wind') + ' ' + wind + ' км/ч</div><div class="weather-stat-lbl">Скорость ветра</div></div>';
+    '<div class="weather-stat weather-stat-wide"><div class="weather-stat-val">' + uiIcon('wind') + ' ' + wind + ' км/ч</div><div class="weather-stat-lbl">Скорость ветра</div></div>' +
+    updatedHtml;
 }
 
 /* ═══ MODAL HELPERS & SMART SCROLL HEADER ═══ */
@@ -1047,9 +1052,9 @@ function initAutoCompactHeader() {
   var anchorY = window.pageYOffset || document.documentElement.scrollTop || 0;
   var lastDir = 0; // 1 = down, -1 = up
   var lastToggleTs = 0;
-  var COOLDOWN_MS = 400;
-  var DOWN_THRESHOLD = 64;
-  var UP_THRESHOLD = 80;
+  var COOLDOWN_MS = 380;
+  var DOWN_THRESHOLD = 42;
+  var UP_THRESHOLD = 52;
   var ticking = false;
 
   function setCompact(next, y) {
@@ -1096,7 +1101,7 @@ function initAutoCompactHeader() {
       }
       if (dir !== 0) lastDir = dir;
 
-      if (!isCompact && y > 180 && delta >= DOWN_THRESHOLD) {
+      if (!isCompact && y > 120 && delta >= DOWN_THRESHOLD) {
         setCompact(true, y);
       } else if (isCompact && delta <= -UP_THRESHOLD) {
         setCompact(false, y);

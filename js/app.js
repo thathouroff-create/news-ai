@@ -56,6 +56,9 @@ var state = {
   ratesLoading: false,
   selectedCur: 'usd',
   weather: null,
+  weatherUpdatedAt: 0,
+  weatherCoords: { lat: 55.76, lon: 37.62, city: 'Москва' },
+  weatherTimer: null,
   readerItemId: null,
   readerLang: 'ru',
   readerContextIds: [],
@@ -80,6 +83,7 @@ var state = {
 
 var MAX_READ_IDS = 400;
 var STALE_SNAPSHOT_MS = 6 * 3600 * 1000;
+var WEATHER_REFRESH_MS = 15 * 60 * 1000;
 var transSaveTimer = null;
 
 function getCurrentScrollKey() {
@@ -1318,7 +1322,7 @@ function selectCur(cur) {
   renderRatesModal();
 }
 
-function applyWeatherObject(wObj) {
+function applyWeatherObject(wObj, fromLive) {
   if (!wObj || typeof wObj !== 'object') return;
   var clean = {
     city: typeof wObj.city === 'string' && wObj.city.trim() ? wObj.city.trim().slice(0, 60) : 'Москва',
@@ -1328,9 +1332,31 @@ function applyWeatherObject(wObj) {
     code: Math.max(0, safeFiniteNumber(wObj.code, 0))
   };
   state.weather = clean;
+  if (fromLive) {
+    state.weatherUpdatedAt = Date.now();
+  } else if (typeof wObj.updatedAt === 'number' && isFinite(wObj.updatedAt) && wObj.updatedAt > 0) {
+    state.weatherUpdatedAt = wObj.updatedAt;
+  } else if (!state.weatherUpdatedAt) {
+    state.weatherUpdatedAt = Date.now();
+  }
   var info = weatherIconAndDesc(clean.code);
   var pill = document.getElementById('weather-pill');
   if (pill) pill.innerHTML = uiIcon(info.name) + ' ' + escHtml((clean.temp > 0 ? '+' : '') + clean.temp + '°');
+}
+
+function updateBriefingWidgetsSummary() {
+  var sumEl = document.getElementById('briefing-widgets-summary');
+  var bm = document.getElementById('briefing-modal');
+  if (!sumEl || !bm || !bm.classList.contains('open')) return;
+  var parts = [];
+  if (state.currency && state.currency.USD && state.currency.EUR) {
+    parts.push(escHtml('$ ' + Number(state.currency.USD.value).toFixed(1) + ' · € ' + Number(state.currency.EUR.value).toFixed(1)));
+  }
+  if (state.weather) {
+    var wInfo = weatherIconAndDesc(state.weather.code);
+    parts.push(uiIcon(wInfo.name, 'ui-ic-sm') + ' ' + escHtml((state.weather.temp > 0 ? '+' : '') + state.weather.temp + '° ' + (state.weather.city || 'Москва')));
+  }
+  sumEl.innerHTML = parts.length ? parts.join('  |  ') : 'Главные события по всем рубрикам';
 }
 
 function loadWeather(useGeo) {
@@ -1349,8 +1375,9 @@ function loadWeather(useGeo) {
             feelsLike: Math.round(d.current.apparent_temperature),
             wind: Math.round(d.current.wind_speed_10m),
             code: d.current.weather_code
-          });
+          }, true);
           renderWeatherModal();
+          updateBriefingWidgetsSummary();
         }
       }).catch(function() {});
   }
@@ -1359,21 +1386,43 @@ function loadWeather(useGeo) {
       function(p) {
         var lat = Math.round(p.coords.latitude * 100) / 100;
         var lon = Math.round(p.coords.longitude * 100) / 100;
+        state.weatherCoords = { lat: lat, lon: lon, city: 'По геопозиции' };
         fetchByCoords(lat, lon, 'По геопозиции');
         showToast('Погода обновлена по геопозиции');
       },
-      function() { fetchByCoords(55.76, 37.62, 'Москва'); showToast('Показана погода в Москве'); },
+      function() {
+        state.weatherCoords = { lat: 55.76, lon: 37.62, city: 'Москва' };
+        fetchByCoords(55.76, 37.62, 'Москва');
+        showToast('Показана погода в Москве');
+      },
       { timeout: 3500 }
     );
   } else {
-    fetchByCoords(55.76, 37.62, 'Москва');
+    var coords = state.weatherCoords || { lat: 55.76, lon: 37.62, city: 'Москва' };
+    fetchByCoords(coords.lat, coords.lon, coords.city || 'Москва');
   }
+}
+
+function initWeatherAutoRefresh() {
+  if (state.weatherTimer) return;
+  function maybeRefreshWeather() {
+    if (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if (!state.weatherUpdatedAt || (Date.now() - state.weatherUpdatedAt >= WEATHER_REFRESH_MS)) {
+      loadWeather(false);
+    }
+  }
+  state.weatherTimer = setInterval(maybeRefreshWeather, WEATHER_REFRESH_MS);
+  document.addEventListener('visibilitychange', maybeRefreshWeather);
+  window.addEventListener('online', maybeRefreshWeather);
 }
 
 function openWeatherModal() {
   vibe(12);
   renderWeatherModal();
   openModal('weather-modal');
+  if (!state.weatherUpdatedAt || (Date.now() - state.weatherUpdatedAt >= WEATHER_REFRESH_MS)) {
+    loadWeather(false);
+  }
 }
 
 /* ═══ THEME, FONT, SORT & SHORTCUTS ═══ */
@@ -2041,5 +2090,6 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('hashchange', function() { applyHashRoute(false); });
   initAutoCompactHeader();
   initPullToRefresh();
+  initWeatherAutoRefresh();
   if (!applyHashRoute(true)) loadFeed('ALL', false);
 });
