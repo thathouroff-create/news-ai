@@ -158,6 +158,7 @@ a{color:inherit;text-decoration:none}
   padding-right:env(safe-area-inset-right,0px);
 }
 .header-top{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;gap:6px;min-width:0}
+.brand-group{display:inline-flex;align-items:center;gap:8px;min-width:0;flex-shrink:1}
 .brand{display:inline-flex;align-items:center;gap:8px;border:0;background:0;color:var(--c-text);padding:2px 0;flex-shrink:0}
 .brand-logo{
   width:32px;height:32px;border-radius:9px;
@@ -275,7 +276,12 @@ a{color:inherit;text-decoration:none}
 .seg-control[data-active-idx="0"] .seg-indicator{transform:translateX(0%)}
 .seg-control[data-active-idx="1"] .seg-indicator{transform:translateX(100%)}
 .seg-control[data-active-idx="2"] .seg-indicator{transform:translateX(200%)}
-.feed-count{font-size:clamp(10.5px,.72rem,13px);font-weight:700;color:var(--c-text3);white-space:nowrap;margin-left:auto}
+.feed-count{
+  font-size:clamp(10px,.68rem,12px);font-weight:700;color:var(--c-text3);white-space:nowrap;
+  padding:2px 8px;border-radius:999px;background:var(--c-surface);border:1px solid var(--c-border);
+  line-height:1.35;flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+}
+.feed-count:empty{display:none}
 
 /* ── Category Tabs 4×2 Mobile / 8×1 Desktop (Zero Horizontal Scroll) ── */
 .tabs-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:0 12px 8px}
@@ -536,6 +542,9 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 }
 
 /* Narrow Phone Safeguards (320px - 380px) */
+@media(max-width:520px){
+  .brand-group .feed-count{display:none}
+}
 @media(max-width:380px){
   .brand-name{display:none}
   .brand{min-width:36px;min-height:36px;justify-content:center}
@@ -598,6 +607,9 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
   width:36px;height:36px;border-radius:9px;display:grid;place-items:center;flex-shrink:0;
 }
 .pwa-close:hover{color:var(--c-text);background:var(--c-surface2)}
+@media(max-width:520px){
+  .brand-group .feed-count{display:none}
+}
 @media(max-width:380px){
   .pwa-icon{display:none}
   .pwa-banner{padding:9px 12px;gap:6px;flex-wrap:wrap}
