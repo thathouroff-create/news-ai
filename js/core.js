@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.7.0 — Core Utilities, Category Metadata & Editorial Curation
+ * NEWS AI v4.8.0 — Core Utilities, Category Metadata & Editorial Curation
  * Delegates shared metadata, 53-bit makeId, safeParseDate, decodeHtmlEntities & hasRussianText to window.NewsShared.
  * Zero RegExp lookbehind (Safari < 16.4 compatible) and zero DOM mutation side effects.
  */
@@ -205,12 +205,17 @@ function colorWithAlpha(hexOrRgb, alpha) {
 
 function weatherIconAndDesc(code) {
   var c = Number(code || 0);
-  if (c === 0) return { ic: '☀️', text: 'Ясно' };
-  if (c <= 3) return { ic: '⛅', text: 'Переменная облачность' };
-  if (c <= 48) return { ic: '🌫', text: 'Туман / дымка' };
-  if (c <= 67) return { ic: '🌧', text: 'Дождь' };
-  if (c <= 77) return { ic: '❄️', text: 'Снег' };
-  return { ic: '⛈', text: 'Гроза / осадки' };
+  var name = 'cloud-lightning';
+  var text = 'Гроза / осадки';
+  if (c === 0) { name = 'sun'; text = 'Ясно'; }
+  else if (c <= 3) { name = 'cloud-sun'; text = 'Переменная облачность'; }
+  else if (c <= 48) { name = 'cloud-fog'; text = 'Туман / дымка'; }
+  else if (c <= 67) { name = 'cloud-rain'; text = 'Дождь'; }
+  else if (c <= 77) { name = 'cloud-snow'; text = 'Снег'; }
+  var ic = (typeof window !== 'undefined' && window.NewsIcons && typeof window.NewsIcons.svg === 'function')
+    ? window.NewsIcons.svg(name)
+    : name;
+  return { name: name, ic: ic, text: text };
 }
 
 function isStandaloneMode() {
@@ -231,7 +236,7 @@ function splitSentences(str) {
   if (!norm) return [];
   // Protect common abbreviations and single-letter initials (zero lookbehind)
   var protectedStr = norm
-    .replace(/(^|[\s(«"])(т\.д\.|т\.п\.|г\.|им\.|тыс\.|млн\.|млрд\.|ст\.|ул\.|др\.|см\.|стр\.)(?=\s)/gi, function (_, pre, abbr) {
+    .replace(/(^|[\s(«"])(т\.\s*д\.|т\.\s*п\.|г\.|им\.|тыс\.|млн\.|млрд\.|руб\.|долл\.|коп\.|рис\.|чел\.|ст\.|ул\.|др\.|см\.|стр\.)(?=\s)/gi, function (_, pre, abbr) {
       return pre + abbr.replace(/\./g, '\u0001');
     })
     .replace(/(^|[\s(«"])([А-ЯЁA-Z])\.(?=\s+[А-ЯЁA-Zа-яёa-z])/g, '$1$2\u0001');
@@ -406,7 +411,14 @@ function buildStoryTimeline(it, allItems) {
 
   var pool = Array.isArray(allItems) ? allItems : (typeof state !== 'undefined' && Array.isArray(state.items) ? state.items : []);
   var related = [];
-  var titleWords = (it.titleRu || it.title || '').toLowerCase().match(/[a-zа-я0-9]{4,}/g) || [];
+  var rawWords = (it.titleRu || it.title || '').toLowerCase().match(/[a-zа-яё0-9]{4,}/g) || [];
+  var stops = _Shared.STOPWORDS;
+  var titleWords = [];
+  for (var tw = 0; tw < rawWords.length; tw++) {
+    var rw = rawWords[tw];
+    if (stops && (stops.has(rw) || stops.has(rw.slice(0, 6)))) continue;
+    titleWords.push(rw);
+  }
   for (var k = 0; k < pool.length; k++) {
     var candidate = pool[k];
     if (candidate.id === it.id) continue;

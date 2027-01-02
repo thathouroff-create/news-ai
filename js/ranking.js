@@ -1,5 +1,5 @@
 /**
- * NEWS AI v4.7.0 — Hot Score 3.1 Ranking Engine, Watchlist & Blocklist Matching
+ * NEWS AI v4.8.0 — Hot Score 3.1 Ranking Engine, Watchlist & Blocklist Matching
  * Features:
  *  - Personal Watchlist boost (x1.35) & Anti-Watchlist blocklist matching
  *  - Word-start boundary matching for >=4 char terms & strict word boundary for <=3 char terms
@@ -19,7 +19,7 @@ function buildWordStartRegex(alts) {
 
 var RE_HOT_TOPICS_V3 = {
   wallet:   buildWordBoundaryRegex('рубл[ьяейю]|доллар[аов]?|евро|валют[аыеу]?|курс[аеу]?|ставк[аиуе]|цб|ключев[ао]й\\s+ставк[ие]|инфляц[ияию]|налог[аиов]?|выплат[аы]?|пенси[яию]|пособи[яей]|ипотек[аиу]|цен[аы]|тариф[аов]?|бензин[а]?|зарплат[аыу]?|банк[аиов]?'),
-  breaking: buildWordBoundaryRegex('срочно|экстренн[оа]|указ[а]?|закон[а]?|путин[а]?|трамп[а]?|правительств[ао]|госдум[аые]|суд[а]?|запрет[а]?|сбой|чп|взрыв[а]?|авари[яию]|теракт[а]?|погиб(?:л[иао])?|санкци[ийя]'),
+  breaking: buildWordBoundaryRegex('срочно|экстренн[оа]|указ[а]?|закон[а]?|путин[а]?|трамп[а]?|правительств[ао]|госдум[аые]|суд(?:е|ом|у)?|запрет[а]?|сбой|чп|взрыв[а]?|авари[яию]|теракт[а]?|погиб(?:л[иао])?|санкци[ийя]'),
   ai:       buildWordBoundaryRegex('ии|ai|llm|gpt|claude|gemini|openai|anthropic|deepmind|hugging\\s*face|нейросет[ьияей]|искусственн(?:ый|ого|ому)\\s+интеллект[а]?|модел[ьи]\\s+ии'),
   space:    buildWordBoundaryRegex('космос[а]?|марс[а]?|лун[аыеу]|телескоп[а]?|уэбб|nasa|esa|роскосмос|spacex|starship|орбит[аые]|ракет[аыу]?|спутник[аиов]?|мкс|астероид[а]?|экзопланет[аы]?'),
   tech:     buildWordBoundaryRegex('apple|google|microsoft|telegram|роскомнадзор|процессор[аы]?|чип[аы]?|квантов[а-я]+|gpu|nvidia|amd|ios|android|linux|смартфон[аы]?'),
@@ -52,24 +52,40 @@ function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function matchesTermList(it, terms) {
-  if (!Array.isArray(terms) || !terms.length || !it) return false;
-  var text = ((it.titleRu || it.title || '') + ' ' + (it.descRu || it.desc || '')).toLowerCase();
-  if (!text) return false;
+var _termRegexCache = Object.create(null);
+
+function compileTermRegexes(terms) {
+  var key = terms.join('\u0000');
+  if (_termRegexCache[key]) return _termRegexCache[key];
+  var compiled = [];
   for (var i = 0; i < terms.length; i++) {
     var t = String(terms[i] || '').trim().toLowerCase();
     if (!t) continue;
     var esc = escapeRegExp(t);
     if (t.length <= 3) {
-      if (buildWordBoundaryRegex(esc).test(text)) return true;
+      compiled.push(buildWordBoundaryRegex(esc));
     } else if (t.length <= 5 && t.indexOf(' ') === -1) {
       var re = /[аяоеуюыиьй]$/i.test(t)
-        ? new RegExp('(?:^|[^a-zа-яё0-9-])' + escapeRegExp(t.slice(0, -1)) + '(?:[аяоеуюыиьй](?:м|ми|х|го|му|ю|й)?)?(?:[^a-zа-яё0-9-]|$)', 'i')
-        : new RegExp('(?:^|[^a-zа-яё0-9-])' + esc + '(?:а|я|у|ю|е|и|ы|о|й|ов|ев|ей|ам|ям|ами|ями|ах|ях|ом|ем|ём|ой|ою|ею|s|es|ed|ing)?(?:[^a-zа-яё0-9-]|$)', 'i');
-      if (re.test(text)) return true;
-    } else if (buildWordStartRegex(esc).test(text)) {
-      return true;
+        ? new RegExp('(?:^|[^a-zа-яё0-9-])' + escapeRegExp(t.slice(0, -1)) + '(?:[аяоеуюыиьй](?:м|ми|х|го|му|ю|й)?)?(?:[^a-zа-яё0-9]|$)', 'i')
+        : new RegExp('(?:^|[^a-zа-яё0-9-])' + esc + '(?:а|я|у|ю|е|и|ы|о|й|ов|ев|ей|ам|ям|ами|ями|ах|ях|ом|ем|ём|ой|ою|ею|s|es|ed|ing)?(?:[^a-zа-яё0-9]|$)', 'i');
+      compiled.push(re);
+    } else {
+      compiled.push(buildWordStartRegex(esc));
     }
+  }
+  var cacheKeys = Object.keys(_termRegexCache);
+  if (cacheKeys.length > 20) delete _termRegexCache[cacheKeys[0]];
+  _termRegexCache[key] = compiled;
+  return compiled;
+}
+
+function matchesTermList(it, terms) {
+  if (!Array.isArray(terms) || !terms.length || !it) return false;
+  var text = ((it.titleRu || it.title || '') + ' ' + (it.descRu || it.desc || '')).toLowerCase();
+  if (!text) return false;
+  var regexes = compileTermRegexes(terms);
+  for (var i = 0; i < regexes.length; i++) {
+    if (regexes[i].test(text)) return true;
   }
   return false;
 }
@@ -88,8 +104,9 @@ function matchesBlocklist(it, list) {
   return matchesTermList(it, terms);
 }
 
-function hotScore(it, catContext, sourceCounts) {
-  var hrs = Math.max(0.1, (Date.now() - (it.date || 0)) / 3600000);
+function hotScore(it, catContext, sourceCounts, nowTs) {
+  var refNow = (typeof nowTs === 'number' && isFinite(nowTs)) ? nowTs : Date.now();
+  var hrs = Math.max(0.1, (refNow - (it.date || 0)) / 3600000);
 
   // 1. Multi-source cluster resonance
   var clusterMul = 1.0;
@@ -124,7 +141,8 @@ function hotScore(it, catContext, sourceCounts) {
   // 4. Media & substance bonus (lowered img bonus from 1.12 to 1.04)
   var mediaMul = 1.0;
   if (it.img) mediaMul *= 1.04;
-  if (it.desc && it.desc.length > 50) mediaMul *= 1.06;
+  var descForScore = it.descRu || it.desc || '';
+  if (descForScore.length > 50) mediaMul *= 1.06;
 
   // 5. Personal Watchlist match bonus
   var watchMatch = matchesWatchlist(it);
@@ -147,11 +165,12 @@ function hotScore(it, catContext, sourceCounts) {
 function rankAndDiversify(items, catContext) {
   if (!Array.isArray(items) || !items.length) return [];
   var sourceCounts = computeSourceCounts(items);
+  var nowTs = Date.now();
 
   // Schwartzian transform: compute hotScore once per item
   var wrapped = new Array(items.length);
   for (var i = 0; i < items.length; i++) {
-    wrapped[i] = { it: items[i], score: hotScore(items[i], catContext, sourceCounts) };
+    wrapped[i] = { it: items[i], score: hotScore(items[i], catContext, sourceCounts, nowTs) };
   }
   wrapped.sort(function(a, b) {
     return b.score - a.score;

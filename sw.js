@@ -1,18 +1,19 @@
 'use strict';
 
-const APP_VERSION = '4.7.0';
+const APP_VERSION = '4.8.0';
 const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.7.0',
-  './js/theme-boot.js?v=4.7.0',
-  './js/shared-core.js?v=4.7.0',
-  './js/core.js?v=4.7.0',
-  './js/storage.js?v=4.7.0',
-  './js/ranking.js?v=4.7.0',
-  './js/ui.js?v=4.7.0',
-  './js/app.js?v=4.7.0',
+  './styles.css?v=4.8.0',
+  './js/theme-boot.js?v=4.8.0',
+  './js/icons.js?v=4.8.0',
+  './js/shared-core.js?v=4.8.0',
+  './js/core.js?v=4.8.0',
+  './js/storage.js?v=4.8.0',
+  './js/ranking.js?v=4.8.0',
+  './js/ui.js?v=4.8.0',
+  './js/app.js?v=4.8.0',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -44,8 +45,10 @@ self.addEventListener('message', (event) => {
         .then((cache) => cache.keys().then((reqs) => Promise.all(
           reqs
             .filter((r) => {
-              try { return /\/data\/[^/]+\.json$/i.test(new URL(r.url).pathname); }
-              catch { return false; }
+              try {
+                const u = new URL(r.url);
+                return /\/data\/[^/]+\.json$/i.test(u.pathname) || u.hostname === 'api.open-meteo.com';
+              } catch { return false; }
             })
             .map((r) => cache.delete(r))
         )))
@@ -194,12 +197,14 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => matchOwnCache('./index.html'))
+        .catch(() => matchOwnCache('./index.html').then((r) =>
+          r || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+        ))
     );
     return;
   }
 
-  // Same-origin versioned static assets (?v=4.7.0 or /icons/) — Cache-First for instant boot
+  // Same-origin versioned static assets (?v=4.8.0 or /icons/) — Cache-First for instant boot
   const isVersionedOrIcon = url.origin === self.location.origin &&
     (url.search === '?v=' + APP_VERSION || url.pathname.indexOf('/icons/') >= 0);
 

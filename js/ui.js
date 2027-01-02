@@ -1,10 +1,16 @@
 /**
- * NEWS AI v4.7.0 — UI Rendering, Digest, Incremental Feed, Modals, Briefing & HiDPI Chart
+ * NEWS AI v4.8.0 — UI Rendering, Digest, Incremental Feed, Modals, Briefing & HiDPI Chart
  * Strict CSP: zero inline style=/on*= attributes; all dynamic strings escaped via escHtml().
  */
 'use strict';
 
 var PAGE_SIZE = 20;
+
+function uiIcon(name, cls) {
+  return (typeof window !== 'undefined' && window.NewsIcons && typeof window.NewsIcons.svg === 'function')
+    ? window.NewsIcons.svg(name, cls)
+    : '';
+}
 
 function showToast(msg) {
   var el = document.getElementById('toast');
@@ -52,7 +58,7 @@ function renderWatchlistChips() {
   var html = '';
   for (var i = 0; i < list.length; i++) {
     var term = list[i];
-    html += '<button type="button" class="watchlist-chip" data-watch-remove="' + escHtml(term) + '" aria-label="Удалить тему ' + escHtml(term) + '">★ ' + escHtml(term) + ' ✕</button>';
+    html += '<button type="button" class="watchlist-chip" data-watch-remove="' + escHtml(term) + '" aria-label="Удалить тему ' + escHtml(term) + '">' + uiIcon('star', 'ui-ic-sm ui-ic-fill') + ' ' + escHtml(term) + ' ' + uiIcon('x', 'ui-ic-sm') + '</button>';
   }
   box.innerHTML = html;
 }
@@ -68,7 +74,7 @@ function renderBlocklistChips() {
   var html = '';
   for (var i = 0; i < list.length; i++) {
     var term = list[i];
-    html += '<button type="button" class="blocklist-chip" data-block-remove="' + escHtml(term) + '" aria-label="Удалить минус-слово ' + escHtml(term) + '">✕ ' + escHtml(term) + '</button>';
+    html += '<button type="button" class="blocklist-chip" data-block-remove="' + escHtml(term) + '" aria-label="Удалить минус-слово ' + escHtml(term) + '">' + uiIcon('x', 'ui-ic-sm') + ' ' + escHtml(term) + '</button>';
   }
   box.innerHTML = html;
 }
@@ -103,8 +109,8 @@ function renderTabOrderSettings() {
     html += '<div class="tab-order-item">' +
       '<span class="tab-order-name">' + (i + 1) + '. ' + escHtml(label) + '</span>' +
       '<div class="tab-order-btns">' +
-        '<button type="button" class="tab-move-btn" data-tab-move="' + escHtml(cat) + '" data-delta="-1"' + (i === 0 ? ' disabled' : '') + ' aria-label="Поднять рубрику ' + escHtml(label) + '">↑</button>' +
-        '<button type="button" class="tab-move-btn" data-tab-move="' + escHtml(cat) + '" data-delta="1"' + (i === order.length - 1 ? ' disabled' : '') + ' aria-label="Опустить рубрику ' + escHtml(label) + '">↓</button>' +
+        '<button type="button" class="tab-move-btn" data-tab-move="' + escHtml(cat) + '" data-delta="-1"' + (i === 0 ? ' disabled' : '') + ' aria-label="Поднять рубрику ' + escHtml(label) + '">' + uiIcon('arrow-up') + '</button>' +
+        '<button type="button" class="tab-move-btn" data-tab-move="' + escHtml(cat) + '" data-delta="1"' + (i === order.length - 1 ? ' disabled' : '') + ' aria-label="Опустить рубрику ' + escHtml(label) + '">' + uiIcon('arrow-down') + '</button>' +
       '</div>' +
     '</div>';
   }
@@ -135,14 +141,14 @@ function updateSearchAllButton() {
   btn.classList.toggle('is-hidden', !show);
   if (!show) return;
   if (state.globalSearchLoading) {
-    btn.textContent = '⏳ Поиск по 8 рубрикам…';
+    btn.innerHTML = uiIcon('loader', 'ui-ic-spin') + ' Поиск по 8 рубрикам…';
     btn.disabled = true;
   } else if (state.globalSearchActive) {
     var catName = (typeof CAT_LABELS !== 'undefined' && CAT_LABELS[state.cat]) ? CAT_LABELS[state.cat] : state.cat;
-    btn.textContent = '↩ Вернуться в рубрику «' + catName + '»';
+    btn.innerHTML = uiIcon('undo') + ' Вернуться в рубрику «' + escHtml(catName) + '»';
     btn.disabled = false;
   } else {
-    btn.textContent = '🔎 Искать во всех 8 рубриках';
+    btn.innerHTML = uiIcon('search') + ' Искать во всех 8 рубриках';
     btn.disabled = false;
   }
 }
@@ -155,7 +161,7 @@ function applyReadCardVisual(id) {
     if (srcBox && !srcBox.querySelector('.badge-read')) {
       var b = document.createElement('span');
       b.className = 'badge badge-read';
-      b.textContent = '✓ Прочитано';
+      b.innerHTML = uiIcon('check', 'ui-ic-sm') + ' Прочитано';
       srcBox.appendChild(b);
     }
   }
@@ -171,7 +177,7 @@ function renderSourceChips() {
     var muted = isMutedSource(name);
     var ariaLbl = (muted ? 'Показать источник ' : 'Скрыть источник ') + name;
     html += '<button type="button" class="source-chip' + (muted ? ' muted' : '') + '" data-src="' + escHtml(name) + '" aria-pressed="' + (muted ? 'true' : 'false') + '" aria-label="' + escHtml(ariaLbl) + '">' +
-      (muted ? '✕ ' : '✓ ') + escHtml(name) +
+      (muted ? uiIcon('x', 'ui-ic-sm') : uiIcon('check', 'ui-ic-sm')) + ' ' + escHtml(name) +
     '</button>';
   }
   box.innerHTML = html;
@@ -189,18 +195,18 @@ function updateNetStatusBanner() {
 
   if (offline) {
     var timeStr = state.snapshotTs ? ' · снапшот от ' + formatShortTime(state.snapshotTs) : ' · сохранённый кэш';
-    txt.textContent = '📡 Офлайн-режим' + timeStr;
+    txt.innerHTML = uiIcon('wifi-off') + ' Офлайн-режим' + escHtml(timeStr);
     banner.classList.remove('is-hidden');
   } else if (stale) {
     var exactTime = formatShortTime(state.snapshotTs);
     var rel = relTime(state.snapshotTs);
     var timeSuffix = exactTime ? (' (' + exactTime + ')') : '';
     if (rel === 'вчера') {
-      txt.textContent = '⏱ Кэш обновлён вчера' + timeSuffix;
+      txt.innerHTML = uiIcon('clock') + ' Кэш обновлён вчера' + escHtml(timeSuffix);
     } else if (/\d+\s*(?:мин|ч|дн)$/.test(rel)) {
-      txt.textContent = '⏱ Кэш обновлён ' + rel + ' назад' + timeSuffix;
+      txt.innerHTML = uiIcon('clock') + ' Кэш обновлён ' + escHtml(rel) + ' назад' + escHtml(timeSuffix);
     } else {
-      txt.textContent = '⏱ Кэш от ' + (exactTime || rel);
+      txt.innerHTML = uiIcon('clock') + ' Кэш от ' + escHtml(exactTime || rel);
     }
     banner.classList.remove('is-hidden');
   } else {
@@ -243,7 +249,7 @@ function renderTopDigest(rankedItems) {
   var titleEl = wrap.querySelector('.digest-title');
   if (titleEl) {
     var catTitle = (typeof CAT_LABELS !== 'undefined' && CAT_LABELS[state.cat]) ? CAT_LABELS[state.cat] : state.cat;
-    titleEl.textContent = state.cat === 'ALL' ? '🏆 Топ-5 за день' : ('🏆 Топ-5: ' + catTitle);
+    titleEl.innerHTML = uiIcon('award') + ' ' + escHtml(state.cat === 'ALL' ? 'Топ-5 за день' : ('Топ-5: ' + catTitle));
   }
 
   var now = Date.now();
@@ -303,7 +309,7 @@ function renderTopDigest(rankedItems) {
   wrap.classList.toggle('is-collapsed', !state.digestOpen);
   btn.setAttribute('aria-expanded', state.digestOpen ? 'true' : 'false');
   var arrow = btn.querySelector('.digest-chevron');
-  if (arrow) arrow.textContent = state.digestOpen ? 'Скрыть ▲' : 'Показать ▼';
+  if (arrow) arrow.innerHTML = state.digestOpen ? ('Скрыть ' + uiIcon('chevron-up', 'ui-ic-sm')) : ('Показать ' + uiIcon('chevron-down', 'ui-ic-sm'));
   return state.lastDigestIds;
 }
 
@@ -318,8 +324,8 @@ function renderCardHtml(it, idx, isTop) {
 
   var cb = detectAndCleanClickbait(rawTitle, displayDesc);
   var displayTitle = cb.cleanTitle;
-  var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">✨ Без кликбейта</span>' : '';
-  var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">★ Ваша тема</span>' : '';
+  var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">' + uiIcon('sparkles', 'ui-ic-sm') + ' Без кликбейта</span>' : '';
+  var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">' + uiIcon('star', 'ui-ic-sm ui-ic-fill') + ' Ваша тема</span>' : '';
   var catBadge = (state.globalSearchActive && it._cat)
     ? '<span class="badge badge-cat">' + escHtml((typeof CAT_LABELS !== 'undefined' && CAT_LABELS[it._cat]) ? CAT_LABELS[it._cat] : it._cat) + '</span>'
     : '';
@@ -339,9 +345,9 @@ function renderCardHtml(it, idx, isTop) {
           '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
           catBadge +
           watchBadge +
-          (hasCluster ? '<span class="badge badge-cluster">🔥 Сюжет · ' + Number(it.clusterCount) + ' ист.</span>' : '') +
-          (isForeign ? '<span class="badge badge-translated">RU Перевод</span>' : '') +
-          (read ? '<span class="badge badge-read">✓ Прочитано</span>' : '') +
+          (hasCluster ? '<span class="badge badge-cluster">' + uiIcon('flame', 'ui-ic-sm') + ' Сюжет · ' + Number(it.clusterCount) + ' ист.</span>' : '') +
+          (isForeign ? (translated ? '<span class="badge badge-translated">RU Перевод</span>' : '<span class="badge badge-lang">EN</span>') : '') +
+          (read ? '<span class="badge badge-read">' + uiIcon('check', 'ui-ic-sm') + ' Прочитано</span>' : '') +
           cleanBadge +
         '</div>' +
         '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>' +
@@ -357,11 +363,11 @@ function renderCardHtml(it, idx, isTop) {
     '</div>' +
     '<div class="card-actions">' +
       '<div class="actions-left">' +
-        '<button type="button" class="act" data-action="reader" data-id="' + escHtml(it.id) + '" aria-label="Быстрая сводка статьи">📖 Сводка</button>' +
-        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
-        '<button type="button" class="act" data-action="share" data-id="' + escHtml(it.id) + '" aria-label="Поделиться ссылкой">🔗</button>' +
+        '<button type="button" class="act" data-action="reader" data-id="' + escHtml(it.id) + '" aria-label="Быстрая сводка статьи">' + uiIcon('book-open') + ' Сводка</button>' +
+        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + uiIcon('bookmark', bm ? 'ui-ic-fill' : '') + (bm ? ' Сохранено' : ' В закладки') + '</button>' +
+        '<button type="button" class="act" data-action="share" data-id="' + escHtml(it.id) + '" aria-label="Поделиться ссылкой">' + uiIcon('share') + '</button>' +
       '</div>' +
-      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-link" data-read-id="' + escHtml(it.id) + '">Источник ↗</a>' +
+      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="card-link" data-read-id="' + escHtml(it.id) + '">Источник ' + uiIcon('external-link', 'ui-ic-sm') + '</a>' +
     '</div>' +
   '</article>';
 }
@@ -426,10 +432,12 @@ function renderFeed() {
   }
 
   if (state.query.trim()) {
-    var q = state.query.toLowerCase();
+    var q = state.query.trim().toLowerCase();
     sourceArray = sourceArray.filter(function(it) {
-      return (it.titleRu || it.title || '').toLowerCase().indexOf(q) >= 0 ||
-             (it.descRu || it.desc || '').toLowerCase().indexOf(q) >= 0 ||
+      return (it.titleRu || '').toLowerCase().indexOf(q) >= 0 ||
+             (it.title || '').toLowerCase().indexOf(q) >= 0 ||
+             (it.descRu || '').toLowerCase().indexOf(q) >= 0 ||
+             (it.desc || '').toLowerCase().indexOf(q) >= 0 ||
              (it.src || '').toLowerCase().indexOf(q) >= 0;
     });
   }
@@ -440,16 +448,16 @@ function renderFeed() {
     renderTopDigest([]);
     if (moreWrap) moreWrap.classList.add('is-hidden');
     if (isBookmarksMode && !state.query.trim()) {
-      feed.innerHTML = '<div class="empty"><div class="empty-icon">⭐</div><div class="empty-title">Закладок пока нет</div><p class="empty-sub">Сохраняйте важные статьи кнопкой «☆ В закладки»</p></div>';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">' + uiIcon('bookmark', 'ui-ic-lg') + '</div><div class="empty-title">Закладок пока нет</div><p class="empty-sub">Сохраняйте важные статьи кнопкой «В закладки»</p></div>';
       updateCount('0 закладок');
     } else if (!isBookmarksMode && !state.query.trim() && preFilterCount > 0 && (state.hideRead || state.mutedSources.length > 0 || (state.blocklist && state.blocklist.length > 0))) {
       var filterReason = (state.hideRead && state.mutedSources.length === 0 && (!state.blocklist || state.blocklist.length === 0))
         ? 'Все новости в рубрике уже прочитаны'
         : 'Все новости скрыты активными фильтрами';
-      feed.innerHTML = '<div class="empty"><div class="empty-icon">✓</div><div class="empty-title">' + filterReason + '</div><p class="empty-sub">Вы можете сбросить фильтры и вернуть полную ленту</p><div class="empty-actions"><button type="button" class="btn-primary" data-action="reset-filters">Показать все</button></div></div>';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">' + uiIcon('check-circle', 'ui-ic-lg') + '</div><div class="empty-title">' + filterReason + '</div><p class="empty-sub">Вы можете сбросить фильтры и вернуть полную ленту</p><div class="empty-actions"><button type="button" class="btn-primary" data-action="reset-filters">Показать все</button></div></div>';
       updateCount('0 из ' + preFilterCount);
     } else {
-      feed.innerHTML = '<div class="empty"><div class="empty-icon">🔍</div><div class="empty-title">Ничего не найдено</div><p class="empty-sub">Попробуйте изменить поисковый запрос</p></div>';
+      feed.innerHTML = '<div class="empty"><div class="empty-icon">' + uiIcon('search', 'ui-ic-lg') + '</div><div class="empty-title">Ничего не найдено</div><p class="empty-sub">Попробуйте изменить поисковый запрос</p></div>';
       updateCount('0');
     }
     return;
@@ -550,7 +558,7 @@ function renderReaderTldr(tldrEl, it, lang) {
   var facts = extractThreeFacts(it, lang);
   if (facts.length > 0) {
     var tldrHtml = '<div class="tldr-box">' +
-      '<div class="tldr-head"><span class="tldr-badge">⚡ 3 главных факта</span><span class="tldr-time">Чтение за 15 секунд</span></div>' +
+      '<div class="tldr-head"><span class="tldr-badge">' + uiIcon('zap', 'ui-ic-sm') + ' 3 главных факта</span><span class="tldr-time">Чтение за 15 секунд</span></div>' +
       '<div class="tldr-items">';
     for (var f = 0; f < facts.length; f++) {
       tldrHtml += '<div class="tldr-item"><span class="tldr-num">' + facts[f].num + '</span>' +
@@ -606,19 +614,20 @@ function renderReaderModal(it) {
     titleTxt = hasRussianText(it.titleRu) ? it.titleRu : it.title;
     if (hasRussianText(it.fullTextRu)) bodyTxt = it.fullTextRu;
     else if (hasRussianText(it.descRu)) bodyTxt = it.descRu;
-    else if (isForeign) bodyTxt = '⏳ Выполняется перевод сводки на русский язык...\n\n' + (it.fullText || it.desc || '');
+    else if (isForeign) bodyTxt = 'Выполняется перевод сводки на русский язык…\n\n' + (it.fullText || it.desc || '');
     else bodyTxt = it.fullText || it.desc || 'Подробный текст доступен по ссылке в источнике.';
   }
 
+  var hasRuTitle = hasRussianText(it.titleRu);
   var cb = detectAndCleanClickbait(titleTxt, bodyTxt);
-  var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">✨ Без кликбейта</span>' : '';
-  var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">★ Ваша тема</span>' : '';
+  var cleanBadge = cb.isClickbait ? '<span class="badge badge-clean" title="Оригинал: ' + escHtml(cb.origTitle) + '">' + uiIcon('sparkles', 'ui-ic-sm') + ' Без кликбейта</span>' : '';
+  var watchBadge = (typeof matchesWatchlist === 'function' && matchesWatchlist(it)) ? '<span class="badge badge-watch">' + uiIcon('star', 'ui-ic-sm ui-ic-fill') + ' Ваша тема</span>' : '';
   var toneCls = getSourceToneClass(it.src);
 
   if (metaEl) {
     metaEl.innerHTML = '<span class="badge badge-source ' + toneCls + '">' + escHtml(it.src) + '</span>' +
       watchBadge +
-      (isForeign ? '<span class="badge ' + (isViewRu ? 'badge-translated' : 'badge-lang') + '">' + (isViewRu ? 'RU Перевод' : 'EN Оригинал') + '</span>' : '') +
+      (isForeign ? '<span class="badge ' + (isViewRu && hasRuTitle ? 'badge-translated' : 'badge-lang') + '">' + (isViewRu && hasRuTitle ? 'RU Перевод' : (isViewRu ? 'EN' : 'EN Оригинал')) + '</span>' : '') +
       cleanBadge +
       '<span class="card-time">' + escHtml(relTime(it.date)) + '</span>';
   }
@@ -642,13 +651,15 @@ function renderReaderModal(it) {
     : (state.sort === 'bookmarks' ? state.bookmarks : state.items);
   var timeline = buildStoryTimeline(it, activePool);
 
+  var perspShown = false;
   if (perspEl) {
     var perspList = (Array.isArray(it.clusterItems) && it.clusterItems.length >= 2)
       ? it.clusterItems
       : (timeline.length >= 2 ? timeline : []);
     if (perspList.length >= 2) {
+      perspShown = true;
       var pHtml = '<div class="perspectives-box">' +
-        '<div class="perspectives-head"><span class="perspectives-badge">⚖️ Как об этом пишут разные СМИ</span><span class="perspectives-count">' + perspList.length + ' ист.</span></div>' +
+        '<div class="perspectives-head"><span class="perspectives-badge">' + uiIcon('scale', 'ui-ic-sm') + ' Как об этом пишут разные СМИ</span><span class="perspectives-count">' + perspList.length + ' ист.</span></div>' +
         '<div class="perspectives-grid">';
       for (var pi = 0; pi < Math.min(4, perspList.length); pi++) {
         var pItem = perspList[pi];
@@ -662,7 +673,7 @@ function renderReaderModal(it) {
           (pTime ? '<span class="perspective-time">' + escHtml(pTime) + '</span>' : '') +
           '</div>' +
           (pLink !== '#'
-            ? '<a href="' + escHtml(pLink) + '" target="_blank" rel="noopener noreferrer" class="perspective-title">' + escHtml(pTitle) + ' ↗</a>'
+            ? '<a href="' + escHtml(pLink) + '" target="_blank" rel="noopener noreferrer" class="perspective-title">' + escHtml(pTitle) + ' ' + uiIcon('external-link', 'ui-ic-sm') + '</a>'
             : '<div class="perspective-title">' + escHtml(pTitle) + '</div>') +
         '</div>';
       }
@@ -676,14 +687,28 @@ function renderReaderModal(it) {
   }
 
   if (tlEl) {
-    if (timeline.length > 0) {
+    // Avoid duplicating the exact same clusterItems list back-to-back with #reader-perspectives
+    var hasDistinctTimeline = timeline.length > 0 && !perspShown;
+    if (perspShown && timeline.length > 0 && Array.isArray(it.clusterItems) && it.clusterItems.length >= 2) {
+      var pKeySet = Object.create(null);
+      for (var pk = 0; pk < it.clusterItems.length; pk++) {
+        pKeySet[(it.clusterItems[pk].link || '') + '|' + (it.clusterItems[pk].src || '')] = true;
+      }
+      for (var tk = 0; tk < timeline.length; tk++) {
+        if (!pKeySet[(timeline[tk].link || '') + '|' + (timeline[tk].src || '')]) {
+          hasDistinctTimeline = true;
+          break;
+        }
+      }
+    }
+    if (hasDistinctTimeline) {
       var tlHtml = '<div class="timeline-box">' +
-        '<div class="timeline-head"><span class="timeline-badge">⏱ Хроника сюжета</span><span class="timeline-count">' + timeline.length + ' ' + noun(timeline.length, 'этап', 'этапа', 'этапов') + ' развития</span></div>' +
+        '<div class="timeline-head"><span class="timeline-badge">' + uiIcon('clock', 'ui-ic-sm') + ' Хроника сюжета</span><span class="timeline-count">' + timeline.length + ' ' + noun(timeline.length, 'этап', 'этапа', 'этапов') + ' развития</span></div>' +
         '<div class="timeline-items">';
       for (var t = 0; t < timeline.length; t++) {
         var tlLink = timeline[t].link && timeline[t].link !== '#' ? escHtml(safeUrl(timeline[t].link)) : '';
         var tlTitleHtml = tlLink
-          ? '<a href="' + tlLink + '" target="_blank" rel="noopener noreferrer" class="timeline-link">' + escHtml(timeline[t].title) + ' ↗</a>'
+          ? '<a href="' + tlLink + '" target="_blank" rel="noopener noreferrer" class="timeline-link">' + escHtml(timeline[t].title) + ' ' + uiIcon('external-link', 'ui-ic-sm') + '</a>'
           : escHtml(timeline[t].title);
         tlHtml += '<div class="timeline-item"><div class="timeline-marker' + (timeline[t].isCurrent ? ' active' : '') + '"></div>' +
           '<div class="timeline-body"><div class="timeline-meta"><span class="timeline-src">' + escHtml(timeline[t].src) + '</span> · <span class="timeline-time">' + escHtml(timeline[t].time) + '</span></div>' +
@@ -710,11 +735,11 @@ function renderReaderModal(it) {
 
     actEl.innerHTML =
       '<div class="actions-left">' +
-        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-reader-action="bookmark" data-id="' + escHtml(it.id) + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
+        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-reader-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + uiIcon('bookmark', bm ? 'ui-ic-fill' : '') + (bm ? ' Сохранено' : ' В закладки') + '</button>' +
         langToggleBtn +
-        '<button type="button" class="act" data-reader-action="share" data-id="' + escHtml(it.id) + '">🔗 Поделиться</button>' +
+        '<button type="button" class="act" data-reader-action="share" data-id="' + escHtml(it.id) + '">' + uiIcon('share') + ' Поделиться</button>' +
       '</div>' +
-      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="btn-primary">Читать оригинал ↗</a>';
+      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="btn-primary">Читать оригинал ' + uiIcon('external-link', 'ui-ic-sm') + '</a>';
   }
 }
 
@@ -732,13 +757,13 @@ function renderBriefingModal() {
   if (sumEl) {
     var parts = [];
     if (state.currency && state.currency.USD && state.currency.EUR) {
-      parts.push('$ ' + Number(state.currency.USD.value).toFixed(1) + ' · € ' + Number(state.currency.EUR.value).toFixed(1));
+      parts.push(escHtml('$ ' + Number(state.currency.USD.value).toFixed(1) + ' · € ' + Number(state.currency.EUR.value).toFixed(1)));
     }
     if (state.weather) {
       var wInfo = weatherIconAndDesc(state.weather.code);
-      parts.push(wInfo.ic + ' ' + (state.weather.temp > 0 ? '+' : '') + state.weather.temp + '° ' + (state.weather.city || 'Москва'));
+      parts.push(uiIcon(wInfo.name, 'ui-ic-sm') + ' ' + escHtml((state.weather.temp > 0 ? '+' : '') + state.weather.temp + '° ' + (state.weather.city || 'Москва')));
     }
-    sumEl.textContent = parts.join('  |  ') || 'Главные события по всем рубрикам';
+    sumEl.innerHTML = parts.length ? parts.join('  |  ') : 'Главные события по всем рубрикам';
   }
 
   var slides = Array.isArray(state.briefingSlides) ? state.briefingSlides : [];
@@ -747,7 +772,7 @@ function renderBriefingModal() {
     if (counterEl) counterEl.textContent = '0 / 0';
     if (prevBtn) prevBtn.disabled = true;
     if (nextBtn) nextBtn.disabled = true;
-    bodyEl.innerHTML = '<div class="empty"><div class="empty-icon">⚡</div><div class="empty-title">Нет статей для дайджеста</div><p class="empty-sub">Обновите ленту или скачайте офлайн-пакет</p></div>';
+    bodyEl.innerHTML = '<div class="empty"><div class="empty-icon">' + uiIcon('zap', 'ui-ic-lg') + '</div><div class="empty-title">Нет статей для дайджеста</div><p class="empty-sub">Обновите ленту или скачайте офлайн-пакет</p></div>';
     if (actEl) actEl.innerHTML = '';
     return;
   }
@@ -799,10 +824,10 @@ function renderBriefingModal() {
     var bm = isBookmarked(it.id);
     actEl.innerHTML =
       '<div class="actions-left">' +
-        '<button type="button" class="act" data-briefing-action="open-reader" data-id="' + escHtml(it.id) + '">📖 Подробнее</button>' +
-        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-briefing-action="bookmark" data-id="' + escHtml(it.id) + '">' + (bm ? '⭐ Сохранено' : '☆ В закладки') + '</button>' +
+        '<button type="button" class="act" data-briefing-action="open-reader" data-id="' + escHtml(it.id) + '">' + uiIcon('book-open') + ' Подробнее</button>' +
+        '<button type="button" class="act' + (bm ? ' active' : '') + '" data-briefing-action="bookmark" data-id="' + escHtml(it.id) + '" aria-pressed="' + (bm ? 'true' : 'false') + '">' + uiIcon('bookmark', bm ? 'ui-ic-fill' : '') + (bm ? ' Сохранено' : ' В закладки') + '</button>' +
       '</div>' +
-      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="btn-primary">Источник ↗</a>';
+      '<a href="' + hrefUrl + '" target="_blank" rel="noopener noreferrer" class="btn-primary">Источник ' + uiIcon('external-link', 'ui-ic-sm') + '</a>';
   }
 }
 
@@ -945,9 +970,9 @@ function renderWeatherModal() {
   var sign = temp > 0 ? '+' : '';
   var fSign = feelsLike > 0 ? '+' : '';
   box.innerHTML =
-    '<div class="weather-stat"><div class="weather-stat-val">' + info.ic + ' ' + sign + temp + '°C</div><div class="weather-stat-lbl">' + escHtml(rawW.city || 'Москва') + ' · ' + info.text + '</div></div>' +
+    '<div class="weather-stat"><div class="weather-stat-val">' + uiIcon(info.name) + ' ' + sign + temp + '°C</div><div class="weather-stat-lbl">' + escHtml(rawW.city || 'Москва') + ' · ' + info.text + '</div></div>' +
     '<div class="weather-stat"><div class="weather-stat-val">' + fSign + feelsLike + '°C</div><div class="weather-stat-lbl">Ощущается как</div></div>' +
-    '<div class="weather-stat weather-stat-wide"><div class="weather-stat-val">💨 ' + wind + ' км/ч</div><div class="weather-stat-lbl">Скорость ветра</div></div>';
+    '<div class="weather-stat weather-stat-wide"><div class="weather-stat-val">' + uiIcon('wind') + ' ' + wind + ' км/ч</div><div class="weather-stat-lbl">Скорость ветра</div></div>';
 }
 
 /* ═══ MODAL HELPERS & SMART SCROLL HEADER ═══ */

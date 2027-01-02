@@ -54,21 +54,21 @@
   ],
   "shortcuts": [
     {
-      "name": "🔥 Главные новости",
+      "name": "Главные новости",
       "short_name": "Главное",
       "description": "Самые важные и популярные новости",
       "url": "./#hot",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
     },
     {
-      "name": "⏱ Свежая лента",
+      "name": "Свежая лента",
       "short_name": "Свежее",
       "description": "Хронологическая лента событий",
       "url": "./#latest",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
     },
     {
-      "name": "⭐ Закладки",
+      "name": "Закладки",
       "short_name": "Закладки",
       "description": "Сохраненные статьи для чтения",
       "url": "./#bookmarks",
