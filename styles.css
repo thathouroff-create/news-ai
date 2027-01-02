@@ -162,10 +162,10 @@ a{color:inherit;text-decoration:none}
 .brand{display:inline-flex;align-items:center;gap:8px;border:0;background:0;color:var(--c-text);padding:2px 0;flex-shrink:0}
 .brand-logo{
   width:32px;height:32px;border-radius:9px;
-  background:linear-gradient(135deg,var(--c-accent),var(--c-accent2));
-  color:#fff;font-size:.9rem;font-weight:900;display:grid;place-items:center;
+  display:grid;place-items:center;overflow:hidden;
   box-shadow:var(--shadow-glow);flex-shrink:0;
 }
+.brand-logo-img{display:block;width:100%;height:100%}
 .brand-name{font-size:1.12rem;font-weight:800;letter-spacing:-.5px}
 .brand-name em{font-style:normal;color:var(--c-accent)}
 .header-widgets{display:flex;align-items:center;gap:5px;min-width:0;flex-shrink:0}

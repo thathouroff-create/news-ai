@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://thathouroff-create.github.io/news-ai/"><img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-blue?style=for-the-badge&logo=github" alt="Live Demo"></a>
-  <img src="https://img.shields.io/badge/Version-4.8.1-emerald?style=for-the-badge" alt="Version 4.8.1">
+  <img src="https://img.shields.io/badge/Version-4.8.2-emerald?style=for-the-badge" alt="Version 4.8.2">
   <img src="https://img.shields.io/badge/PWA-Offline%20Ready-success?style=for-the-badge&logo=pwa" alt="PWA Ready">
   <img src="https://img.shields.io/badge/Security-Strict%20CSP%20%2B%20Zero%20XSS-purple?style=for-the-badge" alt="Security">
 </p>

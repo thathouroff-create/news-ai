@@ -1,6 +1,10 @@
 # 🗺️ News AI — Product Roadmap (`ROADMAP.md`)
 
-- **Актуальная версия**: `v4.8.1` (`VERSION`)
+- **Актуальная версия**: `v4.8.2` (`VERSION`)
+
+## ✅ Выполнено в релизе v4.8.2 (Январь 2027)
+- [x] **Новая фирменная иконка Glass-Ribbon `N`:** обновлены векторные `icons/icon.svg` и `icons/icon-maskable.svg`, растрированы PNG (`192`, `512`, `maskable-192/512`, `apple-touch-icon.png`) и встроенный логотип `.brand-logo` в шапке приложения.
+- [x] **Доработка UX шапки и погоды:** счётчик найденных новостей `#feed-status` перенесён рядом с логотипом `N` (на узких экранах `<=520px` скрывается ради полноширинного переключателя режимов), ссылка `#btn-weather-full` («Подробный прогноз») приведена к нативному стилю `.btn-secondary`.
 
 ## ✅ Выполнено в релизе v4.8.1 (Январь 2027)
 - [x] **Плавная GPU-анимация шапки:** убран reflow-transition `padding`, добавлен `min-height: 0` для WebKit, раздельный fade/transform + `visibility: hidden`, тень `.is-compact`, `prefers-reduced-motion`, пороги `initAutoCompactHeader()` (`y > 120`, `DOWN=42`, `UP=52`, `COOLDOWN=380`).
