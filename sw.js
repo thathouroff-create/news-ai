@@ -1,19 +1,19 @@
 'use strict';
 
-const APP_VERSION = '4.8.1';
+const APP_VERSION = '4.8.2';
 const CACHE_NAME = 'news-ai-v' + APP_VERSION;
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.8.1',
-  './js/theme-boot.js?v=4.8.1',
-  './js/icons.js?v=4.8.1',
-  './js/shared-core.js?v=4.8.1',
-  './js/core.js?v=4.8.1',
-  './js/storage.js?v=4.8.1',
-  './js/ranking.js?v=4.8.1',
-  './js/ui.js?v=4.8.1',
-  './js/app.js?v=4.8.1',
+  './styles.css?v=4.8.2',
+  './js/theme-boot.js?v=4.8.2',
+  './js/icons.js?v=4.8.2',
+  './js/shared-core.js?v=4.8.2',
+  './js/core.js?v=4.8.2',
+  './js/storage.js?v=4.8.2',
+  './js/ranking.js?v=4.8.2',
+  './js/ui.js?v=4.8.2',
+  './js/app.js?v=4.8.2',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -204,7 +204,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin versioned static assets (?v=4.8.1 or /icons/) — Cache-First for instant boot
+  // Same-origin versioned static assets (?v=4.8.2 or /icons/) — Cache-First for instant boot
   const isVersionedOrIcon = url.origin === self.location.origin &&
     (url.search === '?v=' + APP_VERSION || url.pathname.indexOf('/icons/') >= 0);
 
