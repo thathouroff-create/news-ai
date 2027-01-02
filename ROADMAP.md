@@ -1,6 +1,10 @@
 # 🗺️ News AI — Product Roadmap (`ROADMAP.md`)
 
-- **Актуальная версия**: `v4.8.0` (`VERSION`)
+- **Актуальная версия**: `v4.8.1` (`VERSION`)
+
+## ✅ Выполнено в релизе v4.8.1 (Январь 2027)
+- [x] **Плавная GPU-анимация шапки:** убран reflow-transition `padding`, добавлен `min-height: 0` для WebKit, раздельный fade/transform + `visibility: hidden`, тень `.is-compact`, `prefers-reduced-motion`, пороги `initAutoCompactHeader()` (`y > 120`, `DOWN=42`, `UP=52`, `COOLDOWN=380`).
+- [x] **Ссылка на Weather PWA и автообновление погоды (15 мин):** кнопка `#btn-weather-full` (`https://thathouroff-create.github.io/Weather/`), адаптивный `.modal-foot`, `initWeatherAutoRefresh()` с сохранением выбранной геопозиции, метка `Обновлено в HH:MM` и обновление `#briefing-widgets-summary`.
 
 ## ✅ Выполнено в релизе v4.8.0 (Январь 2027)
 - [x] **Монохромная векторная система SVG-иконок (`js/icons.js`):** единый набор Lucide-style иконок (`window.NewsIcons.svg`) вместо эмодзи во всём UI, погоде и `manifest.json`.

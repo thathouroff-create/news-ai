@@ -1,5 +1,19 @@
 # 📋 News AI — История изменений (`CHANGELOG.md`)
 
+## [4.8.1] — 2027-01-02
+### ✨ Плавное сворачивание шапки, ссылка на Weather PWA и автообновление погоды
+- **Плавная GPU-анимация автокомпактной шапки (`styles.css`, `js/ui.js`):**
+  - Убран переход `padding` у `.header-controls-inner` (устранено двойное перестроение макета), добавлен `min-height: 0` для корректного `grid-template-rows: 0fr` в Safari/WebKit.
+  - Настроены кривые `cubic-bezier(.2,.8,.2,1)` (`0.34s`), раздельный fade-out (`0.16s`) / fade-in (`0.22s` с задержкой `0.05s`), `translate3d(0,-10px,0) scale(.985)`, `visibility: hidden` в свёрнутом состоянии, тень `.app-header.is-compact` и защита `@media (prefers-reduced-motion: reduce)`.
+  - В `initAutoCompactHeader()` настроены пороги `y > 120`, `DOWN_THRESHOLD = 42`, `UP_THRESHOLD = 52`, `COOLDOWN_MS = 380`.
+- **Ссылка на Weather PWA (`index.html`, `styles.css`):**
+  - В `.modal-foot` окна `#weather-modal` добавлена кнопка-ссылка `#btn-weather-full` («Подробный прогноз») на `https://thathouroff-create.github.io/Weather/` с иконкой `external-link`.
+  - `.modal-foot` переведён на `flex-wrap: wrap` с адаптивной шириной кнопок для аккуратного отображения на `320px`.
+- **Периодическое автообновление погоды (`js/app.js`, `js/ui.js`):**
+  - Добавлены `WEATHER_REFRESH_MS = 15 * 60 * 1000`, `state.weatherUpdatedAt`, `state.weatherCoords` и одиночный таймер `initWeatherAutoRefresh()` (`setInterval` только при `!document.hidden && navigator.onLine !== false`, плюс `visibilitychange` и `online`).
+  - Сохраняются округлённые координаты выбранной геопозиции; при открытии `#weather-modal` устаревшая погода тихо обновляется в фоне; в модалке выводится строка `Обновлено в HH:MM`, а `#briefing-widgets-summary` обновляется при открытом брифинге.
+- **Версионирование (`4.8.1`):** синхронизированы `VERSION`, `package.json`, `package-lock.json`, `index.html`, `sw.js`, `tests/news-core.test.html`, `README.md` и `CHANGELOG.md` (`FEED_CACHE_SCHEMA` сохранён на `'4.8.0'`).
+
 ## [4.8.0] — 2027-01-02
 ### ✨ Векторная система SVG-иконок и исправления по результатам Cold Audit
 - **Единая система векторных SVG-иконок (`js/icons.js`, `index.html`, `js/core.js`, `js/ui.js`, `js/app.js`, `manifest.json`, `styles.css`):**

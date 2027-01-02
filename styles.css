@@ -192,20 +192,31 @@ a{color:inherit;text-decoration:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* ── Search + Sort Toolbar (Silky GPU grid-template-rows collapse on scroll down) ── */
+.app-header{
+  transition:box-shadow .28s var(--ease-out);
+}
+.app-header.is-compact{
+  box-shadow:0 6px 20px rgba(0,0,0,.18);
+}
 .header-controls-row{
   display:grid;grid-template-rows:1fr;overflow-anchor:none;
-  transition:grid-template-rows .30s cubic-bezier(.22,1,.36,1);
+  transition:grid-template-rows .34s cubic-bezier(.2,.8,.2,1);
 }
 .header-controls-inner{
   display:flex;flex-direction:column;gap:6px;padding:5px 12px 6px;
-  overflow:hidden;opacity:1;transform:translateY(0);
-  transition:opacity .22s var(--ease-out),transform .30s cubic-bezier(.22,1,.36,1),padding .30s cubic-bezier(.22,1,.36,1);
+  min-height:0;overflow:hidden;
+  opacity:1;visibility:visible;transform:translate3d(0,0,0) scale(1);
+  transition:opacity .22s var(--ease-out) .05s,transform .34s cubic-bezier(.2,.8,.2,1),visibility .34s step-start;
 }
 .app-header.is-compact .header-controls-row{
   grid-template-rows:0fr;pointer-events:none;
 }
 .app-header.is-compact .header-controls-inner{
-  opacity:0;transform:translateY(-8px);padding-top:0;padding-bottom:0;
+  opacity:0;visibility:hidden;transform:translate3d(0,-10px,0) scale(.985);
+  transition:opacity .16s var(--ease-out),transform .34s cubic-bezier(.2,.8,.2,1),visibility .34s step-end;
+}
+@media(prefers-reduced-motion:reduce){
+  .app-header,.header-controls-row,.header-controls-inner{transition:none!important}
 }
 .search-bar{position:relative;flex:1;min-width:0}
 .search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--c-text3);pointer-events:none}
@@ -657,7 +668,10 @@ html[data-theme="indigo"] .btn-search-all{color:#eef2ff}
 .weather-stat{background:var(--c-surface2);border:1px solid var(--c-border2);border-radius:12px;padding:12px;text-align:center}
 .weather-stat-val{font-size:1.25rem;font-weight:800;color:var(--c-text)}
 .weather-stat-lbl{font-size:.7rem;color:var(--c-text3);margin-top:2px}
-.modal-foot{margin-top:8px}
+.weather-updated{grid-column:1 / -1;text-align:center;font-size:.68rem;font-weight:600;color:var(--c-text3);margin-top:-2px}
+.modal-foot{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+.modal-foot .btn-secondary,.modal-foot .btn-primary{flex:1 1 140px;width:auto}
+.btn-weather-full{text-decoration:none}
 
 /* Instant Reader Modal */
 .reader-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

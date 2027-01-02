@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://thathouroff-create.github.io/news-ai/"><img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-blue?style=for-the-badge&logo=github" alt="Live Demo"></a>
-  <img src="https://img.shields.io/badge/Version-4.8.0-emerald?style=for-the-badge" alt="Version 4.8.0">
+  <img src="https://img.shields.io/badge/Version-4.8.1-emerald?style=for-the-badge" alt="Version 4.8.1">
   <img src="https://img.shields.io/badge/PWA-Offline%20Ready-success?style=for-the-badge&logo=pwa" alt="PWA Ready">
   <img src="https://img.shields.io/badge/Security-Strict%20CSP%20%2B%20Zero%20XSS-purple?style=for-the-badge" alt="Security">
 </p>
@@ -56,7 +56,7 @@
 
 ### 5. 📈 Финансы и погода
 * **Курсы валют ЦБ РФ:** `USD`, `EUR`, `CNY` с учётом номинала, суточного изменения и валидацией `history7d` + HiDPI Sparkline графиком (Canvas).
-* **Погода Open-Meteo:** виджет в шапке, подробная карточка и округление координат геопозиции до 2 знаков (`~1.1 км`) для приватности.
+* **Погода Open-Meteo:** виджет в шапке, подробная карточка с автообновлением каждые 15 минут (с сохранением выбранной геопозиции, округлением координат до 2 знаков и меткой «Обновлено в HH:MM»), плюс прямая ссылка «Подробный прогноз» на отдельное PWA-приложение Weather.
 
 ### 6. 🔒 Безопасность и офлайн (`AppSec & PWA v4.8.0`)
 * **Строгий CSP и приватность:** `script-src 'self'`, `style-src 'self'`, `img-src 'self' https: data:`, `<meta name="referrer" content="no-referrer">`, 0 `preconnect` к внешним API, 0 inline `style=` / `on*=`, 0 RegExp lookbehind.
@@ -80,9 +80,9 @@ news-ai/
 │   ├── icons.js                 # Единая система монохромных векторных SVG-иконок (NewsIcons)
 │   ├── ui.js                    # Рендер карточек, инкрементальный Load More, ридер, брифинг и график ЦБ
 │   └── app.js                   # Состояние, split-JSON/sample загрузчик, офлайн-пакет, брифинг и события
-├── sw.js                        # Service Worker v4.8.0 (Cache-First статики, CLEAR_OFFLINE_DATA, SKIP_WAITING)
+├── sw.js                        # Service Worker v4.8.1 (Cache-First статики, CLEAR_OFFLINE_DATA, SKIP_WAITING)
 ├── manifest.json                # Манифест PWA (start_url: "./", maskable PNG, ярлыки)
-├── VERSION                      # Текущая версия (4.8.0)
+├── VERSION                      # Текущая версия (4.8.1)
 ├── fetch-feeds.js               # Серверный RSS-сборщик (Node.js + shared-core, квоты >=4, динамический VERSION)
 ├── data/
 │   ├── sample.json              # Локальный fallback-снапшот для localhost-разработки (по 2 статьи в 8 рубриках)

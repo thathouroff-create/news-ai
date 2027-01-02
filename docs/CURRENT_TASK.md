@@ -1,31 +1,29 @@
-# Current Task — News AI `v4.8.0` (Vector Icons & Cold Audit Fixes)
+# Current Task — News AI `v4.8.1` (Header Animation, Weather PWA Link & Auto-Refresh)
 
 - **Tier**: `Tier M` (`web_builder` -> parallel `web_sdet_breaker` || `web_auditor` -> `deploy_github_tree.ps1`)
-- **Attempt**: `2 / 2`
+- **Attempt**: `1 / 2`
 - **Status**: `PASSED`
 
 ## 1. Scope & Exact Targets
-- **Vector SVG Icon System (`js/icons.js` + `window.NewsIcons`)**:
-  - Replace all standard emoji / Unicode UI icons in `index.html`, `js/core.js` (`weatherIcon`), `js/ui.js`, `js/app.js`, and `manifest.json` shortcut labels with unified monochrome inline SVGs (`currentColor`, `stroke-width="1.85"`, `stroke-linecap="round"`, `stroke-linejoin="round"`, `aria-hidden="true"`, class `.ui-ic`, zero inline `style=`).
-  - Export `NewsIcons.svg(name, cls)` (safe allowlisted lookup; fallback `''`) and CSS classes `.ui-ic`, `.ui-ic-sm`, `.ui-ic-lg`, `.ui-ic-fill`, `.ui-ic-spin`.
-  - Keep existing DOM `#id`s intact (`#btn-briefing`, `#btn-refresh`, `#btn-settings`, `#search-clear`, `#weather-pill`, `#seg-control`, `#tabs-grid`, `#btn-search-all`, `#btn-digest-toggle`, `#btn-offline-pack-download`, `#btn-offline-pack-clear`, `#theme-chips`, `#reader-perspectives`, `#reader-timeline`, `#btn-weather-geo`, etc.).
-- **Cold Audit Fixes (MAJOR)**:
-  1. `styles.css`: fix desktop/tablet `.seg-control` overflow (`grid-template-columns: repeat(3, minmax(0, 1fr))`, `.sort-row { flex-shrink: 0 }`, widen `.seg-control` min-width); fix `#btn-brand` tap target `>= 36x36px` at `<=380px`.
-  2. `js/app.js`: fix `#bookmarks` startup -> `Главное`/`Свежее` empty feed (`applyHashRoute` triggers `loadFeed('ALL', false)` or `setSortMode()` loads when `state.items.length === 0`); fix `searchAllCategories()` stuck spinner on tab switch / clear (`reset globalSearchLoading`, bump `state.loadSeq`); clear stale `state.items` on category switch/failure; fix `downloadOfflinePack()` cancel/restart race (`reqSeq === state.offlinePackSeq` guard in `finally`/reset).
-  3. `js/ui.js`: honest `RU Перевод` vs `EN` badge (only show `RU Перевод` when `titleRu` exists and has Cyrillic); consolidate duplicate `#reader-perspectives` / `#reader-timeline` (show perspectives grid for multi-source clusters; show timeline only when chronological distinct events differ or render compactly inside single context block).
-  4. `fetch-feeds.js`: deduplicate `prevSourceItems` by `id`/`canonicalizeUrl(link)` during RSS failure; avoid caching partial chunk `fullTextRu` when any chunk fails; read `VERSION` dynamically (major.minor `'4.8'`); decode HTML entities in `<img src>`; run `decodeEntities` cleanly without leaking double-escaped tags; reuse `m.minSize`.
-  5. `sw.js`: safe `503` `Response` fallback when offline navigation cache is empty; `CLEAR_OFFLINE_DATA` also purges cached `api.open-meteo.com` entries (privacy).
-- **Cold Audit Fixes (MINOR / Perf / Cleanup)**:
-  - Pre-compile `watchlist`/`blocklist` regexes on change (`js/ranking.js`); compute `Date.now()` once in `rankAndDiversify()`; add `AbortController` timeouts + `r.ok` guards to client `fetch()` calls (`js/app.js`); `safeStorageSet()` returns boolean so callers don't toast success on quota error; `toggleBm()` updates reader button in-place instead of full re-render; `share()` guards `'#'` & missing API with toast; `state.query.trim()` in filter; `js/shared-core.js` `\b` boundary on `nasa|наса`; `js/core.js` expand `splitSentences` abbreviations & `ё` in `buildStoryTimeline`; `js/ranking.js` fix `банк-эмитент`, `суда` boost, `mediaMul` using `descRu || desc`; remove duplicate `indigo` tone CSS rules and redundant `600px` `.tabs-grid` rule; `data/sample.json` `okSources: 36` & `version: '4.8'`; `update-feeds.yml` warn instead of abort on `<5` in one category (abort only if `<1` or missing category).
-- **Version, Docs & Card**:
-  - Bump `VERSION`, `package.json`, `package-lock.json`, `index.html`, `sw.js`, `js/storage.js`, `data/sample.json`, `update-feeds.yml` to `4.8.0` / `'4.8'`.
-  - Update `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/SPEC.md`, `docs/ADR.md`, `manifest.json` (clean shortcut names without emojis).
+1. **Silky Header Collapse Animation (`styles.css`, `js/ui.js`)**:
+   - In `styles.css`: remove simultaneous `padding` transition on `.header-controls-inner` (fixes double-reflow jitter); add `min-height: 0` on `.header-controls-inner` for WebKit/Safari `grid-template-rows: 0fr`; tune GPU-friendly collapse curve (`grid-template-rows .34s cubic-bezier(.2,.8,.2,1)`, faster fade-out `opacity .16s` on collapse, smooth `opacity .22s .05s` on expand, `transform: translate3d(0,-10px,0) scale(.985)`); add subtle `.app-header.is-compact` elevation shadow; add `@media (prefers-reduced-motion: reduce)` safeguard; set `visibility: hidden` cleanly when collapsed so hidden controls are not tab-focused while compact.
+   - In `js/ui.js` `initAutoCompactHeader()`: tune thresholds (`y > 120`, `DOWN_THRESHOLD = 42`, `UP_THRESHOLD = 52`, `COOLDOWN_MS = 380`) for responsive swipe-down without wobble.
+2. **Weather PWA Link (`index.html`, `styles.css`)**:
+   - In `#weather-modal` `.modal-foot`, add `<a href="https://thathouroff-create.github.io/Weather/" target="_blank" rel="noopener noreferrer" class="btn-primary" id="btn-weather-full">` with inline monochrome `external-link` SVG icon (`Подробный прогноз`).
+   - Make `.modal-foot` wrap cleanly with balanced gap on narrow `320px` screens so both `#btn-weather-geo` and `#btn-weather-full` fit cleanly without clipping.
+3. **Periodic Weather Auto-Refresh (`js/app.js`, `js/ui.js`)**:
+   - Add `state.weatherUpdatedAt = 0`, `state.weatherCoords = { lat: 55.76, lon: 37.62, city: 'Москва' }`, `state.weatherTimer = null`, `WEATHER_REFRESH_MS = 15 * 60 * 1000`.
+   - Persist chosen rounded coords in `loadWeather(true)` so periodic refreshes stay on the user's selected location (never silently resetting to Moscow).
+   - Add `initWeatherAutoRefresh()` (single-instance `setInterval` every 15 min when `!document.hidden` + `visibilitychange` + `online` trigger when stale `>= 15 min`); preserve `#weather-modal` live update & show subtle updated time (`Обновлено в HH:MM`) inside `renderWeatherModal()`.
+   - When opening `#weather-modal`, trigger `loadWeather(false)` silently if stale (`>= 15 min`).
+4. **Version Sync (`4.8.1`)**:
+   - Bump `VERSION`, `package.json`, `package-lock.json`, `index.html` `?v=4.8.1`, `sw.js` `APP_VERSION = '4.8.1'`, `js/storage.js` `FEED_CACHE_SCHEMA` (keep `'4.8.0'` or bump to `'4.8.1'` cleanly — keep `'4.8.0'` so existing cached feeds aren't needlessly dropped, or bump; let's keep `FEED_CACHE_SCHEMA` at `'4.8.0'` since schema didn't change!), `CHANGELOG.md`, `README.md`.
 
 ## 2. Hard Invariants
-- Zero inline `style=` or `on*=`, strict CSP (`script-src 'self'; style-src 'self'; img-src 'self' https: data:`), zero RegExp lookbehind in `js/*.js`, zero external CDNs, zero `speechSynthesis`.
-- All assets versioned `?v=4.8.0` and mirrored in `sw.js` `STATIC_ASSETS` (including `js/icons.js`).
+- Zero inline `style=` or `on*=`, strict CSP (`script-src 'self'; style-src 'self'; img-src 'self' https: data:`), zero RegExp lookbehind, zero external CDNs, zero `speechSynthesis`.
+- `index.html` `?v=4.8.1` matches `sw.js` `STATIC_ASSETS` 1:1.
 
 ## 3. Gates & Verification
-- `web_builder`: DONE (Attempt 2 / 2, `AUD-1..5` + `DEF-01` fixed)
-- `web_sdet_breaker`: `SDET_GATE: PASSED` (`verify_web.ps1 -Mode Full`, `259/259`, `0` blockers, `0` warnings, `scale135Verified: true`, all 7 PNGs verified)
-- `web_auditor`: `AUDIT: LGTM` (0 BLOCKER / 0 MAJOR / 0 MINOR)
+- `web_builder`: DONE
+- `web_sdet_breaker`: `SDET_GATE: PASSED` (`verify_web.ps1 -Mode Full`, `268/268`, `0` blockers, `0` warnings, `scale135Verified: true`)
+- `web_auditor`: `AUDIT: LGTM` (0 BLOCKER / 0 MAJOR / 0 MINOR; 1 non-blocking CSS note)
