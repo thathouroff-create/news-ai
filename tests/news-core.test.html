@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>News AI v4.8.2 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
+  <title>News AI v4.8.3 Core Security, Date, Hot Score 3.1 & AC-1..AC-8 Tests</title>
 </head>
 <body>
   <iframe id="appFrame" src="../index.html" style="width:375px;height:812px;border:none;"></iframe>
@@ -764,10 +764,10 @@
               var cspMatch = htmlTxt.match(/img-src\s+([^;]+)/i);
               assert('AC-7 index.html CSP img-src omits bare http:', Boolean(cspMatch) && !/\bhttp:/i.test(cspMatch[1]));
               assert('AC-7 index.html includes meta referrer no-referrer', /<meta\s+name="referrer"\s+content="no-referrer"/i.test(htmlTxt));
-              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.8\.2"[^>]*defer/i.test(htmlTxt));
+              assert('AC-7 index.html uses defer on module scripts', /js\/app\.js\?v=4\.8\.3"[^>]*defer/i.test(htmlTxt));
               assert('AC-7 index.html links apple-touch-icon.png', /apple-touch-icon\.png/.test(htmlTxt));
               assertEq('AC-7 zero speechSynthesis in index.html & sw.js', /speechSynthesis/i.test(htmlTxt) || /speechSynthesis/i.test(swTxt), false);
-              assert('AC-7 sw.js APP_VERSION is 4.8.2', /APP_VERSION\s*=\s*['"]4\.8\.2['"]/.test(swTxt));
+              assert('AC-7 sw.js APP_VERSION is 4.8.3', /APP_VERSION\s*=\s*['"]4\.8\.3['"]/.test(swTxt));
 
               // v4.7.0 AC-6 PWA & Zero-FOUC & SVG filter
               assertEq('v4.7 AC-6 manifest.json start_url === ./', manifest.start_url, './');
@@ -1292,18 +1292,18 @@
 
           function testV481Regressions() {
             var wf = doc.getElementById('btn-weather-full');
-            assert('v4.8.2 #btn-weather-full exists with Weather PWA link',
+            assert('v4.8.3 #btn-weather-full exists with Weather PWA link',
               Boolean(wf && wf.tagName === 'A' &&
                 wf.getAttribute('href') === 'https://thathouroff-create.github.io/Weather/' &&
                 wf.getAttribute('target') === '_blank' &&
                 wf.getAttribute('rel') === 'noopener noreferrer'));
 
-            assertEq('v4.8.2 WEATHER_REFRESH_MS is 15 minutes (900000ms)', win.WEATHER_REFRESH_MS, 15 * 60 * 1000);
-            assert('v4.8.2 initWeatherAutoRefresh exists as function', typeof win.initWeatherAutoRefresh === 'function');
-            assert('v4.8.2 state.weatherTimer is initialized (single-timer guard)', Boolean(win.state.weatherTimer));
+            assertEq('v4.8.3 WEATHER_REFRESH_MS is 15 minutes (900000ms)', win.WEATHER_REFRESH_MS, 15 * 60 * 1000);
+            assert('v4.8.3 initWeatherAutoRefresh exists as function', typeof win.initWeatherAutoRefresh === 'function');
+            assert('v4.8.3 state.weatherTimer is initialized (single-timer guard)', Boolean(win.state.weatherTimer));
             var prevTimer = win.state.weatherTimer;
             win.initWeatherAutoRefresh();
-            assertEq('v4.8.2 initWeatherAutoRefresh() is idempotent (single timer)', win.state.weatherTimer, prevTimer);
+            assertEq('v4.8.3 initWeatherAutoRefresh() is idempotent (single timer)', win.state.weatherTimer, prevTimer);
 
             return Promise.all([
               origFetch('../styles.css').then(function (r) { return r.text(); }),
@@ -1313,14 +1313,14 @@
               var appJs = pair[1];
               var innerMatch = css.match(/\.header-controls-inner\s*\{([^}]*)\}/);
               var innerCompactMatch = css.match(/\.app-header\.is-compact\s+\.header-controls-inner\s*\{([^}]*)\}/);
-              assert('v4.8.2 styles.css .header-controls-inner has min-height:0',
+              assert('v4.8.3 styles.css .header-controls-inner has min-height:0',
                 Boolean(innerMatch && /min-height\s*:\s*0\b/.test(innerMatch[1])));
-              assert('v4.8.2 styles.css .header-controls-inner does NOT transition padding',
+              assert('v4.8.3 styles.css .header-controls-inner does NOT transition padding',
                 Boolean(innerMatch && !/transition\s*:[^;]*\bpadding\b/.test(innerMatch[1])) &&
                 Boolean(innerCompactMatch && !/transition\s*:[^;]*\bpadding\b/.test(innerCompactMatch[1])));
-              assert('v4.8.2 styles.css prefers-reduced-motion covers .header-controls-row & .header-controls-inner',
+              assert('v4.8.3 styles.css prefers-reduced-motion covers .header-controls-row & .header-controls-inner',
                 /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{[^}]*\.header-controls-row[^}]*\.header-controls-inner/.test(css));
-              assert('v4.8.2 js/app.js guards initWeatherAutoRefresh with state.weatherTimer',
+              assert('v4.8.3 js/app.js guards initWeatherAutoRefresh with state.weatherTimer',
                 /if\s*\(\s*state\.weatherTimer\s*\)\s*return;/.test(appJs));
             });
           }

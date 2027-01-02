@@ -1,6 +1,6 @@
 {
   "name": "news-ai-backend",
-  "version": "4.8.2",
+  "version": "4.8.3",
   "description": "Fetches RSS feeds for News AI",
   "private": true,
   "scripts": {
