@@ -27,10 +27,13 @@
   <header class="app-header" id="app-header">
     <div class="header-inner">
       <div class="header-top">
-        <button type="button" class="brand" id="btn-brand" aria-label="На главную и обновить">
-          <span class="brand-logo" aria-hidden="true">N</span>
-          <span class="brand-name">News<em>AI</em></span>
-        </button>
+        <div class="brand-group">
+          <button type="button" class="brand" id="btn-brand" aria-label="На главную и обновить">
+            <span class="brand-logo" aria-hidden="true">N</span>
+            <span class="brand-name">News<em>AI</em></span>
+          </button>
+          <span class="feed-count" id="feed-status" role="status" aria-live="polite"></span>
+        </div>
 
         <div class="header-widgets">
           <button type="button" class="pill" id="currency-pill" aria-label="Открыть график курсов валют">
@@ -69,7 +72,6 @@
             <button type="button" class="seg" data-sort="bookmarks" role="tab" aria-selected="false" aria-controls="news-feed"><svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Закладки</button>
             <div class="seg-indicator" id="seg-indicator" aria-hidden="true"></div>
           </div>
-          <span class="feed-count" id="feed-status" role="status" aria-live="polite"></span>
         </div>
         </div>
       </div>
@@ -168,7 +170,7 @@
       <div id="weather-modal-body" class="weather-details"></div>
       <div class="modal-foot">
         <button type="button" class="btn-secondary" id="btn-weather-geo"><svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> По моей геопозиции</button>
-        <a href="https://thathouroff-create.github.io/Weather/" target="_blank" rel="noopener noreferrer" class="btn-primary btn-weather-full" id="btn-weather-full"><svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> Подробный прогноз</a>
+        <a href="https://thathouroff-create.github.io/Weather/" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-weather-full" id="btn-weather-full"><svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> Подробный прогноз</a>
       </div>
     </div>
   </div>
